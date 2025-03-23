@@ -26,7 +26,7 @@
 
 
 
-##[ 📌 Important points:](https://github.com/markdown-it/markdown-it-sub)
+## [📌 Important points:](https://github.com/markdown-it/markdown-it-sub)
 - Shopping cart with DRF and as a single page
 
 - Following the principles of the Custom User Model
