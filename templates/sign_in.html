@@ -1,0 +1,86 @@
+{% include 'link & script.html' %}
+{% block main %}
+<section class="bg-gray-100 flex items-center justify-center min-h-screen">
+    <div class="w-full max-w-sm">
+        <div class="bg-white p-8 rounded-xl shadow-md text-center">
+            <img src="../media/logo.png" alt="Instagram" class="w-24 mx-auto mb-8">
+
+                <label for="id_username">Username:</label>
+                <input type="text" id="username" name="username" placeholder="نام کاربری" required class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 mb-8">
+
+                <label for="id_password">Password:</label>
+                <div class="relative mb-8">
+                    <input type="password" id="password" name="password" placeholder="رمز عبور" required autocomplete="new-password" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 pr-10">
+                    <span onclick="togglePassword('password')" class="absolute inset-y-0 right-3 flex items-center cursor-pointer">👁️</span>
+                </div>
+
+                <label for="id_confirm_password">Confirm:</label>
+                <div class="relative mb-8">
+                    <input type="password" id="confirm_password" name="password" placeholder="تایید رمز عبور" required autocomplete="new-password" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 pr-10">
+                    <span onclick="togglePassword('confirm_password')" class="absolute inset-y-0 right-3 flex items-center cursor-pointer">👁️</span>
+                </div>
+
+                {% if messages %}
+                    <ul class="mt-4 space-y-4">
+                        {% for message in messages %}
+                            <li class="p-4 rounded-lg text-white
+                                {% if message.tags == 'success' %} bg-green-500
+                                {% elif message.tags == 'error' %} bg-red-500
+                                {% else %} bg-yellow-500 {% endif %}">
+                                {{ message }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+
+                <a href="/otp" class="text-gray-600 text-sm">فراموشی رمز عبور؟</a>
+                <button type="submit" class="w-full bg-blue-500 text-white py-2 my-6 rounded-md">ورود</button>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-md text-center mt-4">
+            <p>حساب کاربری ندارید؟ <a href="/sign_up" class="text-blue-500">ثبت‌نام کنید</a></p>
+        </div>
+    </div>
+</section>
+<script>
+    function togglePassword(inputId) {
+        let input = document.getElementById(inputId);
+        if (input) {
+            input.type = input.type === "password" ? "text" : "password";
+        }
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+        document.querySelector("button[type='submit']").addEventListener("click", login);
+    });
+
+    async function login(e) {
+        e.preventDefault();
+        try {
+            let response = await fetch('http://127.0.0.1:8000/accounts_api/SignInAPI/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': '{{ csrf_token }}'
+                },
+                body: JSON.stringify({
+                    username: document.getElementById('username').value,
+                    password: document.getElementById('password').value,
+                    confirm_password: document.getElementById('confirm_password').value
+                }),
+                credentials: 'include'
+            });
+
+            let result = await response.json();
+
+            if (response.ok) {
+                window.location.href = "/home";
+            } else {
+                alert(result.detail || "مشکلی پیش آمد. لطفاً دوباره امتحان کنید.");
+            }
+        } catch (error) {
+            console.error("خطا در ارسال درخواست:", error);
+            alert("مشکلی در ارتباط با سرور پیش آمد.");
+        }
+    }
+</script>
+{% endblock main %}
