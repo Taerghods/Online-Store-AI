@@ -1,0 +1,43 @@
+{% load static %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+<section class="bg-gray-100 flex items-center justify-center min-h-screen">
+    <div class="w-full max-w-sm">
+        <div class="bg-white p-8 rounded-xl shadow-md text-center">
+            <form id="otpForm">
+              <label for="otp">کد OTP:</label>
+              <input type="text" id="otp" name="otp" required>
+              <button type="submit">تأیید</button>
+            </form>
+        </div>
+    </div>
+</section>
+<script>
+    document.getElementById('otpForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const otp = document.getElementById('otp').value;
+        const email = new URLSearchParams(window.location.search).get('email');
+
+        try {
+        const response = await fetch('/api/verify-otp/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ otp, email })
+            });
+        const data = await response.json();
+        if (response.ok) {
+            alert('تأیید با موفقیت انجام شد.');
+            window.location.href = '/sign_in/';
+            } else {
+            alert(data.message || 'خطایی رخ داده است.');
+            }
+            } catch (error) {
+            console.error('Error:', error);
+            alert('مشکلی در ارتباط با سرور به وجود آمده است.');
+            }
+    });
+</script>
+{% endblock main %}
