@@ -1,12 +1,15 @@
 # 🛒 Online-Store
+
+
 ## [🚀 Mandatory technologies:](https://github.com/markdown-it/markdown-it-sub)
-- Django Framework
-- DRF
+- Django Framework(DRF)
 - AJAX
 - Git
 - Tailwind
 - Redis
 - Celery
+- Selenium
+
 
 
 
