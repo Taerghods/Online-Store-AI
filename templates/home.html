@@ -1,12 +1,20 @@
 {% include 'link & script.html' %}
 {% include 'header.html' %}
 {% block main %}
-<section>
-    <h1>HOME</h1>
-    <h1>HOME</h1>
-    <h1>HOME</h1>
-    <h1>HOME</h1>
-    <h1>HOME</h1>
+<section class="min-h-screen flex flex-col">
+    <div class="container mx-auto p-12">
+        <div classs="flex justify-center">
+            <img src="../media/back.jpeg" alt="back" class="h-[400px] mx-auto">
+        </div>
+        <hr/>
+        <div class="flex justify-center p-32">
+            <img src="../media/logo.png" onclick="window.location.href='/products'" class="rounded-full border-2 border-gray-500 w-80 h-40">
+            <img src="../media/logo.png" onclick="window.location.href='/products'" class="rounded-full border-2 border-gray-500 w-80 h-40">
+            <img src="../media/logo.png" onclick="window.location.href='/products'" class="rounded-full border-2 border-gray-500 w-80 h-40">
+            <img src="../media/logo.png" onclick="window.location.href='/products'" class="rounded-full border-2 border-gray-500 w-80 h-40">
+        </div>
+
+    </div>
 </section>
 {% endblock main %}
 {% include 'footer.html' %}

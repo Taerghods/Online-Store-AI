@@ -1,38 +1,40 @@
 {% load i18n %}
 {% block header %}
-<!-- Preloader -->
-<div id="loader-wrapper">
-  <div id="loader"></div>
-  <div class="loader-section section-left"></div>
-  <div class="loader-section section-right"></div>
-</div>
-
-<!-- Header -->
-<div class="fixed top-0 left-0 right-0 z-50 bg-white shadow">
-  <div class="container mx-auto px-4 py-3 flex justify-between items-center">
-    <div class="flex items-center space-x-2">
-      <img src="../media/logo.png" alt="Logo" class="w-12 h-12 object-contain">
-      <h1 class="text-3xl font-handwriting font-bold italic">{% trans "SanaS" %}</h1>
-    </div>
-
-    <div class="md:hidden text-2xl cursor-pointer">
-      <i class="fa fa-bars"></i>
-    </div>
-
-    <nav class="hidden md:flex space-x-8 items-center lg:space-x-14">
-      <i class="fas fa-home text-xl" onclick="window.location.href='/home'"></i>
-      <i class="fas fa-shopping-cart text-xl cursor-pointer" onclick="window.location.href='/order'"></i>
-      <i class="fas fa-user-circle text-xl" onclick="window.location.href='/sign_in'"></i>
-      <i class="fas fa-user-cog text-xl cursor-pointer" onclick="window.location.href='/admin/'"></i>
-      <i class="fas fa-sign-out-alt text-xl" onclick="SignOut()"></i>
-
-      <div class="flex items-center space-x-2">
-        <img src="../media/Iran.png" class="w-5 h-4 rounded cursor-pointer" onclick="changeLanguage('fa')">
-        <img src="../media/English.png" class="w-5 h-4 rounded cursor-pointer" onclick="changeLanguage('en')">
-      </div>
-    </nav>
+<section class="p-4">
+  <!-- Preloader -->
+  <div id="loader-wrapper">
+    <div id="loader"></div>
+    <div class="loader-section section-left"></div>
+    <div class="loader-section section-right"></div>
   </div>
-</div>
+
+  <!-- Header -->
+  <div class="fixed top-0 left-0 right-0 z-50 bg-white shadow">
+    <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+      <div class="flex items-center space-x-2">
+        <img src="../media/logo.png" alt="Logo" class="w-12 h-12 object-contain">
+        <h1 class="text-3xl font-handwriting font-bold italic">{% trans "SanaS" %}</h1>
+      </div>
+
+      <div class="md:hidden text-2xl cursor-pointer">
+        <i class="fa fa-bars"></i>
+      </div>
+
+      <nav class="hidden md:flex space-x-8 items-center lg:space-x-14">
+        <i class="fas fa-home text-xl" onclick="window.location.href='/home'"></i>
+        <i class="fas fa-shopping-cart text-xl cursor-pointer" onclick="window.location.href='/order'"></i>
+        <i class="fas fa-user-circle text-xl" onclick="window.location.href='/sign_in'"></i>
+        <i class="fas fa-user-cog text-xl cursor-pointer" onclick="window.location.href='/admin/'"></i>
+        <i class="fas fa-sign-out-alt text-xl" onclick="SignOut()"></i>
+
+        <div class="flex items-center space-x-2">
+          <img src="../media/Iran.png" class="w-5 h-4 rounded cursor-pointer" onclick="changeLanguage('fa')">
+          <img src="../media/English.png" class="w-5 h-4 rounded cursor-pointer" onclick="changeLanguage('en')">
+        </div>
+      </nav>
+    </div>
+  </div>
+</section>
 
 <!-- Language Switch Script -->
 <script>
