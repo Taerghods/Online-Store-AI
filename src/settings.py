@@ -135,11 +135,11 @@ INTERNAL_IPS = [
     "127.0.0.1",
 ]
 
-# AUTH_USER_MODEL = "accounts.CustomUser"
+# AUTH_USER_MODEL = "customers.CustomUser"
 
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
-    # 'accounts.backend.EmailBackend',
+#     'customers.backends.OTPBackend',
 ]
 
 REST_FRAMEWORK = {
