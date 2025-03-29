@@ -142,6 +142,8 @@ AUTHENTICATION_BACKENDS = [
     'customers.backends.OTPBackend',
 ]
 
+SESSION_ENGINE = 'django.contrib.sessions.backends.db'
+
 REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         # 'rest_framework.permissions.IsAuthenticatedOrReadOnly',
