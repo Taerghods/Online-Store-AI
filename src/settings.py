@@ -108,7 +108,20 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/4.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'en'
+USE_I18N = True
+LANGUAGES = [
+    ('fa', 'Persian'),
+    ('en', 'English'),
+]
+LOCALE_PATHS = [os.path.join(BASE_DIR, 'locale'), ]
+
+# sudo apt install gettext
+# echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.zshrc
+# source ~/.zshrc
+# python manage.py makemessages -l fa
+# python manage.py compilemessages
+
 
 TIME_ZONE = 'UTC'
 
