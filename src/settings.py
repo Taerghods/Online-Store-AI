@@ -135,11 +135,11 @@ INTERNAL_IPS = [
     "127.0.0.1",
 ]
 
-# AUTH_USER_MODEL = "customers.CustomUser"
+AUTH_USER_MODEL = "customers.CustomUser"
 
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
-#     'customers.backends.OTPBackend',
+    'customers.backends.OTPBackend',
 ]
 
 REST_FRAMEWORK = {
@@ -170,3 +170,18 @@ EMAIL_USE_TLS = True
 MAIL_PORT=config('MAIL_PORT', default='587')
 EMAIL_HOST_USER=config('EMAIL_HOST_USER', default="maktab119smtp@gmail.com")
 EMAIL_HOST_PASSWORD=config('EMAIL_HOST_PASSWORD', default="<PASSWORD>")
+
+
+REDIS_HOST = 'localhost'
+REDIS_PORT = 6379
+REDIS_DB = 0
+
+CELERY_BROKER_URL = 'redis://localhost:6379/0'
+CELERY_RESULT_BACKEND = 'redis://localhost:6379/0'
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
+
+# celery -A Online-Store worker -l info
+# celery -A Online-Store beat -l info
+# celery -A Online-Store worker -B -l info
