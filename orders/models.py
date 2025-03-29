@@ -20,3 +20,6 @@ class Order_item(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE)
     quantity = models.PositiveIntegerField()
     price_at_buy = models.IntegerField(default=0)
+
+
+# حذف منطقی: توی همه مدل‌ها با is_deleted پیاده‌سازی شده و توی کوئری‌ها باید فیلتر بشه (مثلاً Model.objects.filter(is_deleted=False)).
