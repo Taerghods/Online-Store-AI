@@ -1,6 +1,8 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from core.models import TimeMixin
+
 
 class CustomUserManager(BaseUserManager):
     def create_user(self, username, email, password=None, **extra_fields):
@@ -31,7 +33,7 @@ class CustomUser(AbstractUser):
     def __str__(self):
         return self.username
 
-class Address(models.Model):
+class Address(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='addresses')
     province = models.CharField(_('province'), max_length=255)
     city = models.CharField(_('city'), max_length=255)

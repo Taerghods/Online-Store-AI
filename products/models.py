@@ -3,14 +3,16 @@ from django.utils.timezone import now
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from core.models import TimeMixin
 
-class Category(models.Model):
+
+class Category(TimeMixin):
     name = models.CharField(_('name'), max_length=100)
     parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE, related_name='children')
     is_deleted = models.BooleanField(_('deleted'), default=False)
 
 
-class Product(models.Model):
+class Product(TimeMixin):
     name = models.CharField(_('name'), max_length=100)
     brand = models.CharField(_('brand'), max_length=100)
     description = models.TextField(_('description'))
@@ -23,12 +25,10 @@ class Product(models.Model):
         return f"{self.name} ({self.brand})"
 
 
-class Discount(models.Model):
+class Discount(TimeMixin):
     product = models.OneToOneField(Product, on_delete=models.CASCADE)
     percent = models.DecimalField(_('percent'),null=True, blank=True, default=0,
                                    validators=[MinValueValidator(0), MaxValueValidator(99)])
-    fixed_amount = models.DecimalField(_('fixed_amount'),max_digits=10, decimal_places=2, null=True)
-    max_discount = models.DecimalField(_('max_discount'),max_digits=10, decimal_places=2, null=True)
     expires_at = models.DateTimeField(_('expires_at'),default=lambda: now() + timedelta(days=30))
     is_deleted = models.BooleanField(_('deleted'), default=False)
 
@@ -36,7 +36,7 @@ class Discount(models.Model):
         return f"Discount for {self.product.name}"
 
 
-class Discount_code(models.Model):
+class Discount_code(TimeMixin):
     code = models.CharField(_('code'), max_length=50, unique=True)
     discount = models.DecimalField(_('discount'), max_digits=10, decimal_places=2)
     expires_at = models.DateTimeField(_('expires_at'), default=lambda: now() + timedelta(minutes=2))
