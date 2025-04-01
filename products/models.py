@@ -16,8 +16,6 @@ class Product(models.Model):
     description = models.TextField(_('description'))
     stock = models.PositiveIntegerField(_('stock'))
     price = models.DecimalField(_('price'),default=0)
-    # discount = models.IntegerField(null=True, blank=True, default=0,
-    #                                validators=[MinValueValidator(0), MaxValueValidator(99)])
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True)
     is_deleted = models.BooleanField(_('deleted'), default=False)
 
@@ -26,11 +24,12 @@ class Product(models.Model):
 
 
 class Discount(models.Model):
-    product = models.ForeignKey(Product, on_delete=models.CASCADE)
-    percent = models.DecimalField(_('percent'),max_digits=5, decimal_places=2, null=True)
+    product = models.OneToOneField(Product, on_delete=models.CASCADE)
+    percent = models.DecimalField(_('percent'),null=True, blank=True, default=0,
+                                   validators=[MinValueValidator(0), MaxValueValidator(99)])
     fixed_amount = models.DecimalField(_('fixed_amount'),max_digits=10, decimal_places=2, null=True)
     max_discount = models.DecimalField(_('max_discount'),max_digits=10, decimal_places=2, null=True)
-    expires_at = models.DateTimeField(_('expires_at'),default=lambda: now() + timedelta(minutes=2))
+    expires_at = models.DateTimeField(_('expires_at'),default=lambda: now() + timedelta(days=30))
     is_deleted = models.BooleanField(_('deleted'), default=False)
 
     def __str__(self):
