@@ -36,6 +36,7 @@ INSTALLED_APPS = [
 
     # django_app:
     'rest_framework',
+    'mptt',
     # 'rest_framework.authtoken',
     # 'rest_framework_simplejwt',
 ]

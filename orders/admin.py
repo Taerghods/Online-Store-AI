@@ -1,11 +1,35 @@
 from django.contrib import admin
-from .models import Order
+from .forms import DiscountCodeAdminForm
+from .models import *
 
-# class OrderAdmin(admin.ModelAdmin):
-#     def has_add_permission(self, request):
-#         return request.user.groups.filter(name='Operator').exists()
-#
-#     def has_view_permission(self, request, obj=None):
-#         return request.user.groups.filter(name__in=['Operator', 'Supervisor']).exists()
-#
-# admin.site.register(Order, OrderAdmin)
+
+@admin.register(DiscountCode)
+class DiscountCodeAdmin(admin.ModelAdmin):
+    form = DiscountCodeAdminForm
+    list_display = ('discount', 'expires_at', 'created_at', 'updated_at', 'is_deleted')
+    list_filter = ('created_at',)
+
+
+@admin.register(OrderItem)
+class OrderItemAdmin(admin.ModelAdmin):
+    list_display = ('product', 'quantity', 'price_with_discount', 'created_at', 'updated_at', 'is_deleted')
+    list_filter = ('created_at',)
+    search_fields = ('product.name', 'quantity', 'price_with_discount', 'created_at',)
+    ordering = ('-created_at',)
+
+@admin.register(Receipt)
+class ReceiptAdmin(admin.ModelAdmin):
+    list_display = ('total_price', 'final_price', 'created_at', 'updated_at', 'is_deleted', 'discount_code')
+    list_filter = ('created_at',)
+    search_fields = ('final_price', 'created_at',)
+    ordering = ('-created_at',)
+
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+    list_display = ('user', 'receipt', 'status_buy', 'status_payment', 'created_at', 'updated_at', 'is_deleted')
+    list_filter = ('created_at',)
+    search_fields = ('user.username', 'receipt.created_at', 'status_buy', 'status_payment', 'created_at')
+    ordering = ('-created_at',)
+
+

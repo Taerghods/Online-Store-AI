@@ -19,7 +19,7 @@ class CartOrderTest(TestCase):
         self.assertEqual(cart.items.first().quantity, 2)
 
     def test_checkout(self):
-        CartItem.objects.create(cart=Cart.objects.create(user=self.user), product=self.product, quantity=1)
+        Order_item.objects.create(cart=Cart.objects.create(user=self.user), product=self.product, quantity=1)
         response = self.client.post('/checkout/', {'address_id': None}, format='json')
         self.assertEqual(response.status_code, 201)
         order = Order.objects.get(user=self.user)

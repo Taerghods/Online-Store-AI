@@ -1,45 +1,102 @@
-from django.contrib.auth.models import AbstractUser, BaseUserManager
+from datetime import timedelta
+from django.utils import timezone
+import random
+from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
+from django.contrib.auth.models import PermissionsMixin, UserManager
 from django.db import models
-from django.utils.translation import gettext_lazy as _
 from core.models import TimeMixin
-
+from rest_framework.exceptions import ValidationError
+from django.core.files.images import get_image_dimensions
 
 class CustomUserManager(BaseUserManager):
-    def create_user(self, username, email, password=None, **extra_fields):
-        if not username:
-            raise ValueError(_('The Username field must be set'))
+    def create_user(self, email, password=None, **extra_fields):
         if not email:
-            raise ValueError(_('The Email field must be set'))
-        email = self.normalize_email(email)
-        user = self.model(username=username, email=email, **extra_fields)
+            raise ValueError('Users must have an email address')
+        user = self.model(email=self.normalize_email(email), **extra_fields)
         user.set_password(password)
-        user.save(using=self._db)
+        user.save()
         return user
 
-    def create_superuser(self, username, email, password=None, **extra_fields):
+    def create_superuser(self, email, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
-        return self.create_user(username, email, password, **extra_fields)
+        extra_fields.setdefault('is_active', True)
 
-class CustomUser(AbstractUser):
-    email = models.EmailField(_('email address'), unique=True)
-    phone_number = models.CharField(_('phone number'), max_length=15, blank=True, null=True)
-    is_deleted = models.BooleanField(_('deleted'), default=False)
+        if extra_fields.get('is_staff') is not True:
+            raise ValueError('Superuser must have is_staff=True.')
+        if extra_fields.get('is_superuser') is not True:
+            raise ValueError('Superuser must have is_superuser=True.')
+        return self.create_user(email, password, **extra_fields)
+
+
+class CustomUser(AbstractBaseUser, PermissionsMixin):
+    username = models.CharField(max_length=255, unique=True)
+    tell = models.CharField(max_length=11, unique=True, blank=True, null=True)
+    email = models.EmailField(unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    role = models.CharField(max_length=20, choices=[('manager', 'مدیر'), ('supervisor', 'ناظر'), ('operator', 'اپراتور'), ('customer', 'مشتری')], default='customer')
+
+    is_active = models.BooleanField()
+    is_staff = models.BooleanField()
+    is_superuser = models.BooleanField()
+
+    is_verified = models.BooleanField(null=True, blank=True)
 
     objects = CustomUserManager()
-    USERNAME_FIELD = 'email'
-    REQUIRED_FIELDS = ['username']
+    backend = 'accounts.backend.ModelBackend'
+
+    USERNAME_FIELD = 'username'
+    REQUIRED_FIELDS = ['email']
 
     def __str__(self):
         return self.username
 
+    def save(self, *args, **kwargs):
+        if not self.is_superuser:
+            if self.role == 'manager':
+                self.is_active = True
+                self.is_staff = True
+                self.is_superuser = True
+            elif self.role == 'supervisor':
+                self.is_active = True
+                self.is_staff = True
+                self.is_superuser = False
+            elif self.role == 'operator':
+                self.is_active = True
+                self.is_staff = False
+                self.is_superuser = False
+            else:  # 'customer'
+                self.is_active = True
+                self.is_staff = False
+                self.is_superuser = False
+
+        super().save(*args, **kwargs)
+
+
+
 class Address(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='addresses')
-    province = models.CharField(_('province'), max_length=255)
-    city = models.CharField(_('city'), max_length=255)
-    street = models.CharField(_('street'), max_length=255)
-    zip_code = models.CharField(_('postal code'), max_length=10)
-    is_deleted = models.BooleanField(_('deleted'), default=False)
+    province = models.CharField(max_length=255)
+    city = models.CharField(max_length=255)
+    street = models.CharField(max_length=255)
+    zip_code = models.CharField(max_length=10)
 
     def __str__(self):
-        return f"{self.title} - {self.city}"
+        return f"{self.user.username} - {self.city}"
+
+
+# class Otp(TimeMixin):
+#     user = models.OneToOneField(CustomUser, on_delete=models.CASCADE, related_name="otp_one")
+#     otp = models.CharField(max_length=5, null=True)
+#     expires_at = models.DateTimeField(default=timezone.now)
+#
+#     def __str__(self):
+#         return f'( {self.otp} ),{self.created_at}'
+#
+#     def generate_otp(self):
+#         otp_code = str(random.randint(1000, 9999))
+#         self.otp = otp_code
+#         self.expires_at = timezone.now() + timedelta(minutes=3)
+#         self.save()
+#         return otp_code
