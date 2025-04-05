@@ -8,7 +8,7 @@ from django.conf.urls.i18n import i18n_patterns
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('core.urls'), name='core'),
-    path('', include('customers.urls'), name='customers'),
+    path('', include('accounts.urls'), name='accounts'),
     path('', include('products.urls'), name='products'),
     path('', include('orders.urls'), name='orders'),
     # path('accounts_api/', include('accounts.api.v1.urls'), name='accounts_api'),

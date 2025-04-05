@@ -29,7 +29,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 
     # my app:
-    'customers',
+    'accounts',
     'products',
     'orders',
     'core',
@@ -149,11 +149,11 @@ INTERNAL_IPS = [
     "127.0.0.1",
 ]
 
-AUTH_USER_MODEL = "customers.CustomUser"
+AUTH_USER_MODEL = "accounts.CustomUser"
 
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
-    'customers.backends.OTPBackend',
+    'accounts.backends.OTPBackend',
 ]
 
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'

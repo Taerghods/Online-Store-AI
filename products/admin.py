@@ -14,7 +14,7 @@ class CategoryAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ('name', 'brand', 'stock', 'price', 'created_at', 'updated_at', 'is_deleted', 'category')
+    list_display = ('name', 'brand', 'stock', 'stock_remaining', 'price', 'created_at', 'updated_at', 'is_deleted', 'category')
     list_filter = ('created_at',)
     search_fields = ('name', 'brand')
     ordering = ('-created_at',)

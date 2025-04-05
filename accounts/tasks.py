@@ -1,9 +1,9 @@
-from celery import shared_task
+# from celery import shared_task
 from django.utils import timezone
 from datetime import timedelta
 from .models import CustomUser
 
-@shared_task
+# @shared_task
 def delete_inactive_users():
     threshold = timezone.now() - timedelta(days=3)
     inactive_users = CustomUser.objects.filter(

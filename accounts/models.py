@@ -1,12 +1,8 @@
-from datetime import timedelta
-from django.utils import timezone
-import random
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
-from django.contrib.auth.models import PermissionsMixin, UserManager
+from django.contrib.auth.models import PermissionsMixin
 from django.db import models
 from core.models import TimeMixin
-from rest_framework.exceptions import ValidationError
-from django.core.files.images import get_image_dimensions
+
 
 class CustomUserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
@@ -74,7 +70,6 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         super().save(*args, **kwargs)
 
 
-
 class Address(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='addresses')
     province = models.CharField(max_length=255)
@@ -84,19 +79,3 @@ class Address(TimeMixin):
 
     def __str__(self):
         return f"{self.user.username} - {self.city}"
-
-
-# class Otp(TimeMixin):
-#     user = models.OneToOneField(CustomUser, on_delete=models.CASCADE, related_name="otp_one")
-#     otp = models.CharField(max_length=5, null=True)
-#     expires_at = models.DateTimeField(default=timezone.now)
-#
-#     def __str__(self):
-#         return f'( {self.otp} ),{self.created_at}'
-#
-#     def generate_otp(self):
-#         otp_code = str(random.randint(1000, 9999))
-#         self.otp = otp_code
-#         self.expires_at = timezone.now() + timedelta(minutes=3)
-#         self.save()
-#         return otp_code

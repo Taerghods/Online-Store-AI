@@ -12,14 +12,14 @@ class DiscountCodeAdmin(admin.ModelAdmin):
 
 @admin.register(OrderItem)
 class OrderItemAdmin(admin.ModelAdmin):
-    list_display = ('product', 'quantity', 'price_with_discount', 'created_at', 'updated_at', 'is_deleted')
+    list_display = ('product', 'quantity', 'price_with_discount', 'created_at', 'updated_at', 'is_deleted', 'receipt')
     list_filter = ('created_at',)
     search_fields = ('product.name', 'quantity', 'price_with_discount', 'created_at',)
     ordering = ('-created_at',)
 
 @admin.register(Receipt)
 class ReceiptAdmin(admin.ModelAdmin):
-    list_display = ('total_price', 'final_price', 'created_at', 'updated_at', 'is_deleted', 'discount_code')
+    list_display = ('total_price', 'final_price', 'created_at', 'updated_at', 'is_deleted', 'discount_code', 'order')
     list_filter = ('created_at',)
     search_fields = ('final_price', 'created_at',)
     ordering = ('-created_at',)
@@ -27,7 +27,7 @@ class ReceiptAdmin(admin.ModelAdmin):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ('user', 'receipt', 'status_buy', 'status_payment', 'created_at', 'updated_at', 'is_deleted')
+    list_display = ('user', 'status_buy', 'status_payment', 'created_at', 'updated_at', 'is_deleted')
     list_filter = ('created_at',)
     search_fields = ('user.username', 'receipt.created_at', 'status_buy', 'status_payment', 'created_at')
     ordering = ('-created_at',)
