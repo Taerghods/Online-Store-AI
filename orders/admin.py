@@ -1,9 +1,12 @@
 from django.contrib import admin
+
+from .forms import DiscountCodeAdminForm
 from .models import *
 
 
 @admin.register(DiscountCode)
 class DiscountCodeAdmin(admin.ModelAdmin):
+    form = DiscountCodeAdminForm
     list_display = ('discount', 'expires_at', 'created_at', 'updated_at', 'is_deleted')
     list_filter = ('created_at',)
 
