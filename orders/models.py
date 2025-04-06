@@ -19,7 +19,8 @@ class DiscountCode(TimeMixin):
 
 
     def is_valid(self):
-        return not self.is_deleted and now() <= self.expires_at
+        return self.expires_at and not self.is_deleted and now() <= self.expires_at
+        # return not self.is_deleted and now() <= self.expires_at
 
 
     def __str__(self):
@@ -31,53 +32,19 @@ class Order(TimeMixin):
     status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده')], default='pending')
     status_payment = models.CharField(max_length=20, choices=[('Paid', 'پرداخت شد'), ('Not_Paid', 'پرداخت نشد')], default='Not_Paid')
 
+
     def __str__(self):
         return f"Order {self.id} - {self.user.username}"
 
 
-class Receipt(TimeMixin):
-    order = models.OneToOneField(Order, on_delete=models.CASCADE)
-    discount_code = models.OneToOneField(DiscountCode, null=True, blank=True, on_delete=models.SET_NULL)
-    total_price = models.PositiveIntegerField(default=0)
-    final_price = models.PositiveIntegerField(default=0)
-
-    def calculate_total_price(self):
-        return sum(i.price_with_discount for i in self.orderitem_set.all())
-
-    def calculate_final_price_with_discount(self):
-        if self.discount_code != 0:
-            return self.total_price - (self.total_price * (self.discount_code.discount / 100))
-        return self.total_price
-
-    def save(self, *args, **kwargs):
-        if not self.pk:  # اگر هنوز ذخیره نشده
-            # if self.discount_code.discount:
-            super().save(*args, **kwargs)
-        self.total_price = self.calculate_total_price()
-        self.final_price = self.calculate_final_price_with_discount()
-        super().save(*args, **kwargs)
-
-    def __str__(self):
-        return f"Receipt {self.orderitems}"
-
-
 class OrderItem(TimeMixin):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE)
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
-    receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE)
     quantity = models.PositiveIntegerField(default=1)
     price_with_discount = models.PositiveIntegerField(default=0)
 
-
-    def save(self, *args, **kwargs):
-        if self.quantity > self.product.stock_remaining:
-            raise ValidationError(
-                f"The stock of product {self.product.name} is insufficient. Available stock: {self.product.stock_remaining}"
-            )
-
-        self.product.stock_remaining -= self.quantity
-        self.product.save()
-        self.price_with_discount = self.calculate_price_with_discount()
-        super().save(*args, **kwargs)
+    class Meta:
+        unique_together = ('order', 'product')
 
 
     def calculate_price_with_discount(self):
@@ -92,7 +59,56 @@ class OrderItem(TimeMixin):
         return (self.product.price - (self.product.price * (discount_percent / 100))) * self.quantity
 
 
+    def save(self, *args, **kwargs):
+        if self.pk:
+            old = OrderItem.objects.get(pk=self.pk)
+            delta_quantity = self.quantity - old.quantity
+        else:
+            delta_quantity = self.quantity
+
+        if delta_quantity > self.product.stock_remaining:
+            raise ValidationError(
+                f"The stock of product {self.product.name} is insufficient. Available stock: {self.product.stock_remaining}")
+
+        self.product.stock_remaining -= delta_quantity
+        self.product.save()
+        self.price_with_discount = self.calculate_price_with_discount()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        self.product.stock_remaining += self.quantity
+        self.product.save()
+        super().delete(*args, **kwargs)
+
     def __str__(self):
-        return f"OrderItem {self.product.name}"
+        return f"{self.product.name} {self.quantity}"
 
 
+class Receipt(TimeMixin):
+    order = models.OneToOneField(Order, on_delete=models.CASCADE)
+    discount_code = models.OneToOneField(DiscountCode, null=True, blank=True, on_delete=models.SET_NULL)
+    total_price = models.PositiveIntegerField(default=0)
+    final_price = models.PositiveIntegerField(default=0)
+
+    def calculate_total_price(self):
+        return sum(item.price_with_discount for item in self.order.orderitem_set.all())
+
+
+    def calculate_final_price_with_discount(self):
+        discount_percent = 0
+        if self.discount_code and self.discount_code.is_valid():
+            discount_percent = self.discount_code.discount
+
+        if discount_percent != 0:
+            return self.total_price - (self.total_price * (discount_percent / 100))
+        return self.total_price
+
+
+    def save(self, *args, **kwargs):
+        self.total_price = self.calculate_total_price()
+        self.final_price = self.calculate_final_price_with_discount()
+        super().save(*args, **kwargs)
+
+
+    def __str__(self):
+        return f"Receipt for Order {self.order.id} - Total: {self.total_price}"

@@ -3,7 +3,6 @@ from django.utils.timezone import now
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from core.models import TimeMixin
-from mptt.models import MPTTModel, TreeForeignKey
 
 
 class Category(TimeMixin):
@@ -15,19 +14,23 @@ class Category(TimeMixin):
     def __str__(self):
         return f"{self.name}"
 
+
 class Product(TimeMixin):
     name = models.CharField(max_length=255)
     brand = models.CharField(max_length=255)
     stock = models.PositiveIntegerField()
-    stock_remaining = models.PositiveIntegerField(default=0)
-    price = models.IntegerField(default=0)
+    stock_remaining = models.PositiveIntegerField()
+    price = models.IntegerField()
     image = models.ImageField(upload_to='image_product', blank=True, null=True)
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True)
+
 
     def save(self, *args, **kwargs):
         if self.pk is None or self.stock_remaining == 0:
             self.stock_remaining = self.stock
+
         super().save(*args, **kwargs)
+
 
     def __str__(self):
         return f"{self.name} ({self.brand})"
