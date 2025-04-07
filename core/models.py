@@ -10,4 +10,4 @@ class TimeMixin(models.Model):
         abstract = True
 
 
-# حذف منطقی: توی همه مدل‌ها با is_deleted پیاده‌سازی شده و توی کوئری‌ها باید فیلتر بشه (مثلاً Model.objects.filter(is_deleted=False)).
+# Product.objects.filter(is_deleted=False)

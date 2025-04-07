@@ -1,0 +1,92 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+<section class="flex flex-col">
+    <div class="flex-grow container mx-auto p-12 ">
+
+        <!-- هدر فیکس‌شده -->
+        <div class="fixed left-0 right-0 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+            <p class="flex justify-center items-center text-pink-500 text-xl font-bold">{% trans "Contact Us" %}</p>
+        </div>
+
+        <!-- فاصله‌دهنده به اندازه هدر -->
+        <div class="h-[65px]"></div>
+
+        <!-- محتوای اصلی -->
+        <div class="flex-grow container mx-auto p-12 mb-14 grid grid-cols-1 md:grid-cols-2 gap-8">
+            <!-- فرم تماس -->
+            <div>
+                <h3 class="text-lg font-semibold mb-4 text-gray-700">{% trans "Send us a message" %}</h3>
+                <form action="#" method="POST" class="space-y-4">
+                    <input type="text" name="name" placeholder="{% trans 'Your Name' %}" class="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400" required>
+                    <input type="email" name="email" placeholder="{% trans 'Your Email' %}" class="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400" required>
+                    <textarea name="message" rows="5" placeholder="{% trans 'Your Message' %}" class="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-400" required></textarea>
+                    <button type="submit" class="bg-pink-500 text-white px-6 py-2 rounded-lg hover:bg-pink-600 transition">
+                        {% trans "Send" %}
+                    </button>
+                </form>
+            </div>
+
+            <!-- اطلاعات تماس + نقشه -->
+            <div class="space-y-6">
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-700">{% trans "Contact Information" %}</h3>
+                    <p class="text-gray-600 mt-2">{% trans "You can reach us through the following ways:" %}</p>
+                    <ul class="mt-4 space-y-2 text-gray-600">
+                        <li><strong>{% trans "Address:" %}</strong> {% trans "123 Wood Street, Tehran, Iran" %}</li>
+                        <li><strong>{% trans "Phone:" %}</strong> +98 912 345 6789</li>
+                        <li><strong>{% trans "Email:" %}</strong> info@sanasco.com</li>
+                    </ul>
+                </div>
+                <!-- نقشه گوگل -->
+                <div>
+                    <div id="google-map" class="w-full h-64 rounded-lg shadow"></div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+</section>
+<script>
+  /* Google map*/
+  var map;
+  var center;
+
+  function initialize() {
+    var mapOptions = {
+      zoom: 16,
+      center: new google.maps.LatLng(35.8502, 51.4231), // مختصات اولیه نقشه
+      scrollwheel: false
+    };
+
+    map = new google.maps.Map(document.getElementById('google-map'), mapOptions);
+
+    // تنظیم مرکز نقشه بعد از لود شدن
+    google.maps.event.addListener(map, 'idle', function() {
+      calculateCenter();
+    });
+
+    google.maps.event.addListener(window, 'resize', function() {
+      map.setCenter(center);
+    });
+  }
+
+  function calculateCenter() {
+    center = map.getCenter();
+  }
+
+  function loadGoogleMap() {
+    var script = document.createElement('script');
+    script.type = 'text/javascript';
+    script.src = 'https://maps.googleapis.com/maps/api/js?v=3.exp&sensor=false&callback=initialize';
+    script.async = true; // بارگذاری غیرهمزمان
+    document.body.appendChild(script);
+  }
+
+  // لود کردن نقشه بعد از بارگذاری کامل صفحه
+  window.onload = loadGoogleMap;
+</script>
+{% endblock main %}
+{% include 'footer.html' %}
