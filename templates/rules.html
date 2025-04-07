@@ -1,0 +1,35 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+<section class="flex flex-col">
+    <div class="flex-grow container mx-auto p-12">
+
+        <!-- هدر فیکس‌شده -->
+        <div class="fixed left-0 right-0 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+            <p class="flex justify-center items-center text-pink-500 text-xl font-bold">{% trans "Rules Us" %}</p>
+        </div>
+
+        <!-- فاصله‌دهنده به اندازه هدر -->
+        <div class="h-[65px]"></div>
+
+        <!-- محتوای اصلی -->
+        <div class="flex-grow container mx-auto p-12 mb-14 ">
+            <div class="col-lg-12">
+                <p class="font-bold mb-2">{% trans "Rules and Regulations" %}</p>
+                <hr class="mb-8">
+            </div>
+            <div class="row ">
+                <p class="mb-4 before:content-['●'] before:mr-4">{% trans "The cost of shipping and returning the goods is the responsibility of the customer." %}</p>
+                <p class="mb-4 before:content-['●'] before:mr-4">{% trans "On working days and normal days, except for official holidays and non-auction times, Tehran is shipped within 24 hours and the city is shipped within 72 hours." %}</p>
+                <p class="mb-4 before:content-['●'] before:mr-4">{% trans "Exchanges are possible up to 24 hours after delivery of the goods with the coordination of the site admin." %}</p>
+                <p class="mb-4 before:content-['●'] before:mr-4">{% trans "The response time is from 9 am to 9 pm." %}</p>
+                <p class="mb-4 before:content-['●'] before:mr-4">{% trans "Payment is made online on the site." %}</p>
+                <p class="mb-4 before:content-['●'] before:mr-4">{% trans "Shipping to Tehran is by courier and outside Tehran is by Pishtaz Post." %}</p>
+            </div>
+        </div>
+
+    </div>
+</section>
+{% endblock main %}
+{% include 'footer.html' %}

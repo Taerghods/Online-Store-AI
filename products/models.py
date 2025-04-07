@@ -21,7 +21,6 @@ class Product(TimeMixin):
     stock = models.PositiveIntegerField()
     stock_remaining = models.PositiveIntegerField()
     price = models.IntegerField()
-    image = models.ImageField(upload_to='image_product', blank=True, null=True)
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True)
 
 
@@ -34,6 +33,11 @@ class Product(TimeMixin):
 
     def __str__(self):
         return f"{self.name} ({self.brand})"
+
+
+class Image(TimeMixin):
+    product = models.ForeignKey(Product, on_delete=models.CASCADE)
+    product_image = models.ImageField(upload_to='image_product')
 
 
 class Discount(TimeMixin):
