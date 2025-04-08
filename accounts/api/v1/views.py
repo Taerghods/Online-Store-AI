@@ -103,19 +103,7 @@ class UserProfileAPIView(APIView):
         print(serializer.data)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-
-class EditProfileAPIView(APIView):
-    permission_classes = [IsAuthenticated]
-    model = CustomUser
-    serializer_class = EditProfileSerializer
-
-    def get(self, request):
-        model_obj = get_object_or_404(self.model, id=request.user.id)
-        serializer = self.serializer_class(model_obj, context={'request': request})
-        print(serializer.data)
-        return Response(serializer.data, status=status.HTTP_200_OK)
-
-    def put(self, request):
+    def patch(self, request):
         user = request.user.id
         model_obj = get_object_or_404(self.model, id=user)
         serializer = self.serializer_class(model_obj, data=request.data, partial=True, context={'request': request})

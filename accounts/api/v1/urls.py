@@ -17,5 +17,4 @@ urlpatterns = [
     path('SignOutAPI/', SignOutAPIView.as_view(), name='SignOutAPI'),
 
     path('UserProfileAPI/', UserProfileAPIView.as_view(), name='UserProfileAPI'),
-    path('EditProfileAPI/', EditProfileAPIView.as_view(), name='EditProfileAPI'),
 ]

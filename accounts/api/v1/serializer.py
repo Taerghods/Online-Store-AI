@@ -123,7 +123,8 @@ class AddressSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Address
-        fields = ['id', 'username', 'province', 'city', 'street', 'zip_code']
+        # fields = '__all__'
+        fields = ['id', 'user', 'username', 'province', 'city', 'street', 'zip_code']
 
 
 class CustomUserSerializer(serializers.ModelSerializer):
@@ -167,10 +168,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
         fields = ['id', 'username', 'tell', 'email', 'password']
         read_only_fields = ('id',)
 
-
-class EditProfileSerializer(serializers.ModelSerializer):
-    profile_image = serializers.ImageField(required=False)
-
-    class Meta:
-        model = CustomUser
-        fields = ['profile_image', 'bio', 'visibility']
+    def update(self, instance, validated_data):
+        password = validated_data.pop('password', None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        if password:
+            instance.set_password(password)
+        instance.save()
+        return instance
