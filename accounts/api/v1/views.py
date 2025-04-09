@@ -6,8 +6,10 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from .serializer import *
-from ...otp_redis import *
+from ...otp_redis import generate_otp
 from django.template.loader import render_to_string
+from django.core.mail import send_mail
+from django.conf import settings
 
 
 class SignUpAPIView(GenericAPIView):
@@ -42,16 +44,7 @@ class SendOtpAPIView(APIView):
         serializer = self.serializer_class(data=request.data)
         if serializer.is_valid():
             email = serializer.validated_data['email']
-            otp_code = generate_otp(email)
-            html_content = render_to_string('email_template.html', {'otp': otp_code})
-            send_mail(
-                f'Your OTP Code {otp_code}',
-                '',
-                html_message=html_content,
-                from_email=settings.EMAIL_HOST_USER,
-                recipient_list=[email],
-                fail_silently=False,
-            )
+            generate_otp(email)
             return Response({"detail": "کد OTP به ایمیل شما ارسال شد."}, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

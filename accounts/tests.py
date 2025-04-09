@@ -1,6 +1,6 @@
 from django.test import TestCase
 from .models import CustomUser, Address
-from .otp_service import generate_and_store_otp, verify_otp
+from .otp_redis import *
 
 
 class CustomUserTest(TestCase):
