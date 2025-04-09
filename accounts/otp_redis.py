@@ -1,18 +1,18 @@
-import redis
+from django.core.cache import cache
+from datetime import timedelta
 import random
 import string
-from datetime import timedelta
-from django.conf import settings
+from .tasks import send_otp_task
 
-redis_client = redis.StrictRedis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=settings.REDIS_DB)
 
 def generate_otp(email):
     otp = ''.join(random.choices(string.digits, k=4))
-    redis_client.setex(f"otp:{email}", timedelta(minutes=10), otp)
+    cache.setex(f"otp:{email}", timedelta(minutes=10), otp)
+    send_otp_task.delay(email)
     return otp
 
 def verify_otp(email, otp):
-    stored_otp = redis_client.get(f"otp:{email}")
+    stored_otp = cache.get(f"otp:{email}")
     if stored_otp is None:
         return False
-    return stored_otp.decode() == otp
+    return stored_otp == otp

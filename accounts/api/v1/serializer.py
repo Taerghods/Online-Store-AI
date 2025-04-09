@@ -1,14 +1,8 @@
-import redis
 from django.contrib.auth import authenticate
-from django.template.loader import render_to_string
 from accounts.models import *
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
-from django.conf import settings
 from ...otp_redis import *
-from django.core.mail import send_mail
-
-redis_client = redis.StrictRedis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=settings.REDIS_DB)
 
 
 class SignInPassSerializer(serializers.Serializer):
@@ -74,7 +68,7 @@ class SignInOtpSerializer(serializers.Serializer):
         otp = data.get("otp")
 
         try:
-            user = CustomUser.objects.get(email=email)
+            user = CustomUser.objects.get(email__iexact=email)  #Case-insensitive
             if not user.is_active:
                 raise serializers.ValidationError({"detail": "حساب کاربری غیرفعال است."})
             if not verify_otp(email, otp):

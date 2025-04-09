@@ -1,8 +1,8 @@
 import os
 from datetime import timedelta
-
 from decouple import config
 from pathlib import Path
+
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -13,6 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = config('SECRET_KEY')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'Online-Store.src.settings')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -193,16 +194,34 @@ EMAIL_HOST_USER=config('EMAIL_HOST_USER', default="otp.django@gmail.com")
 EMAIL_HOST_PASSWORD=config('EMAIL_HOST_PASSWORD', default="<PASSWORD>")
 
 
-REDIS_HOST = 'localhost'
-REDIS_PORT = 6379
-REDIS_DB = 0
+CACHES = {
+    'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': 'redis://localhost:6379/0',
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+        }
+    }
+}
+# in shell:
+#     from django.core.cache import cache
+#     cache.set("otp", "1234", timeout=120)
+#     otp = cache.get("otp")
+#     print(otp)
 
-CELERY_BROKER_URL = 'redis://localhost:6379/0'
+# in redis-cli:
+#     ping-pong
+#     get :1:otp
+
+
+
+CELERY_BROKER_URL = 'redis://localhost:6379/1'
 CELERY_RESULT_BACKEND = 'redis://localhost:6379/0'
+CELERY_TIMEZONE = 'Asia/Tehran'
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 
-# celery -A Online-Store worker -l info
-# celery -A Online-Store beat -l info
-# celery -A Online-Store worker -B -l info
+# celery -A src worker -l info     تسک های @shared_task دار
+# celery -A src beat -l info       تسک های time دار
+# celery -A src worker -B -l info      اجرای همزمان worker و beat
