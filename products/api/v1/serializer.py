@@ -11,7 +11,7 @@ class CategorySerializer(serializers.ModelSerializer):
 
 class DiscountSerializer(serializers.ModelSerializer):
     expires_in = serializers.SerializerMethodField()
-    product_name = serializers.CharField(source='product.name', read_only=True)  # استفاده از نام محصول
+    product_name = serializers.CharField(source='product.name', read_only=True)
     discount = serializers.SerializerMethodField()
 
     class Meta:
@@ -19,7 +19,6 @@ class DiscountSerializer(serializers.ModelSerializer):
         fields = ['id', 'product_name', 'discount', 'expires_at', 'expires_in']
 
     def get_discount(self, obj):
-        # اضافه کردن علامت درصد به مقدار discount
         return f"{obj.discount}%" if obj.discount is not None else None
 
     def get_expires_in(self, obj):

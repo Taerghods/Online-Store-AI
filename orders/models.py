@@ -1,7 +1,4 @@
-from django.utils.timezone import now
-from django.core.validators import MinValueValidator, MaxValueValidator
 from rest_framework.exceptions import ValidationError
-
 from accounts.models import *
 from products.models import *
 from core.models import *
@@ -86,7 +83,7 @@ class OrderItem(TimeMixin):
 
 class Receipt(TimeMixin):
     order = models.OneToOneField(Order, on_delete=models.CASCADE)
-    discount_code = models.OneToOneField(DiscountCode, null=True, blank=True, on_delete=models.SET_NULL)
+    discount_code = models.OneToOneField(DiscountCode, related_name='receipt_set' , null=True, blank=True, on_delete=models.SET_NULL)
     total_price = models.PositiveIntegerField(default=0)
     final_price = models.PositiveIntegerField(default=0)
 

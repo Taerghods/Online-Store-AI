@@ -1,6 +1,4 @@
 from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticated
-
 from .serializer import *
 from products.models import *
 

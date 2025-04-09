@@ -9,7 +9,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('core.urls'), name='core'),
     path('accounts_api/', include('accounts.api.v1.urls'), name='accounts_api'),
-    # path('orders_api/', include('orders.api.v1.urls'), name='orders_api'),
+    path('orders_api/', include('orders.api.v1.urls'), name='orders_api'),
     path('products_api/', include('products.api.v1.urls'), name='products_api'),
     path('interaction_api/', include('interaction.api.v1.urls'), name='interaction_api'),
     path('login/', include('rest_framework.urls')),
