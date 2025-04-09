@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     'accounts',
     'products',
     'orders.apps.OrdersConfig',
+    'interaction',
     'core',
 
     # django_app:
