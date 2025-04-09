@@ -14,12 +14,6 @@
                     <span onclick="togglePassword('password')" class="absolute inset-y-0 right-3 flex items-center cursor-pointer">👁️</span>
                 </div>
 
-                <label for="id_confirm_password">Confirm:</label>
-                <div class="relative mb-8">
-                    <input type="password" id="confirm_password" name="password" placeholder="تایید رمز عبور" required autocomplete="new-password" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 pr-10">
-                    <span onclick="togglePassword('confirm_password')" class="absolute inset-y-0 right-3 flex items-center cursor-pointer">👁️</span>
-                </div>
-
                 {% if messages %}
                     <ul class="mt-4 space-y-4">
                         {% for message in messages %}
@@ -55,25 +49,28 @@
 
     async function login(e) {
         e.preventDefault();
+
         try {
-            let response = await fetch('http://127.0.0.1:8000/accounts_api/SignInAPI/', {
+            let response = await fetch('http://127.0.0.1:8000/accounts_api/SignIn_Password_API/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRFToken': '{{ csrf_token }}'
                 },
                 body: JSON.stringify({
                     username: document.getElementById('username').value,
                     password: document.getElementById('password').value,
-                    confirm_password: document.getElementById('confirm_password').value
                 }),
-                credentials: 'include'
+                credentials: 'include' // در صورتی که از کوکی‌ها استفاده می‌کنید
             });
 
             let result = await response.json();
 
             if (response.ok) {
-                window.location.href = "/home";
+                // ذخیره توکن در localStorage یا sessionStorage
+                localStorage.setItem('access_token', result.token.access); // ذخیره توکن دسترسی
+                localStorage.setItem('refresh_token', result.token.refresh); // ذخیره توکن تازه
+
+                window.location.href = "/";
             } else {
                 alert(result.detail || "مشکلی پیش آمد. لطفاً دوباره امتحان کنید.");
             }
@@ -82,5 +79,33 @@
             alert("مشکلی در ارتباط با سرور پیش آمد.");
         }
     }
+
+
+    // برای استفاده از توکن در درخواست‌های بعدی:
+    async function fetchData() {
+        const token = localStorage.getItem('access_token'); // دریافت توکن از localStorage
+
+        try {
+            let response = await fetch('http://127.0.0.1:8000/some_endpoint/', {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                credentials: 'include' // در صورتی که از کوکی‌ها استفاده می‌کنید
+            });
+
+            let result = await response.json();
+
+            if (response.ok) {
+                console.log(result);
+            } else {
+                console.log("مشکلی پیش آمد.");
+            }
+        } catch (error) {
+            console.error("خطا در ارسال درخواست:", error);
+        }
+    }
+
 </script>
 {% endblock main %}

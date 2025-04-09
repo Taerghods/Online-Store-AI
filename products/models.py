@@ -1,14 +1,16 @@
+from django.contrib.contenttypes.fields import GenericRelation
 from datetime import timedelta
 from django.utils.timezone import now
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from core.models import TimeMixin
+from interaction.models import Like
 
 
 class Category(TimeMixin):
     name = models.CharField(max_length=255)
     parent = models.ForeignKey("self", on_delete=models.SET_NULL, blank=True, null=True)
-    slug = models.SlugField(max_length=255, unique=True, allow_unicode=True)
+    slug = models.SlugField(max_length=255, unique=True, allow_unicode=True, blank=True, null=True)
     is_sub_category = models.BooleanField(default=False)
 
     def __str__(self):
@@ -22,7 +24,7 @@ class Product(TimeMixin):
     stock_remaining = models.PositiveIntegerField()
     price = models.IntegerField()
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True)
-
+    likes = GenericRelation(Like)
 
     def save(self, *args, **kwargs):
         if self.pk is None or self.stock_remaining == 0:

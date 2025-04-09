@@ -1,4 +1,6 @@
 import os
+from datetime import timedelta
+
 from decouple import config
 from pathlib import Path
 
@@ -32,13 +34,14 @@ INSTALLED_APPS = [
     'accounts',
     'products',
     'orders.apps.OrdersConfig',
+    'interaction',
     'core',
 
     # django_app:
     'rest_framework',
     'mptt',
-    # 'rest_framework.authtoken',
-    # 'rest_framework_simplejwt',
+    'rest_framework.authtoken',
+    'rest_framework_simplejwt',
 ]
 
 MIDDLEWARE = [
@@ -154,6 +157,7 @@ AUTH_USER_MODEL = "accounts.CustomUser"
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
     'accounts.backends.OTPBackend',
+    'accounts.backends.EmailBackend',
 ]
 
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
@@ -169,22 +173,23 @@ REST_FRAMEWORK = {
         # 'rest_framework.authentication.BasicAuthentication',
         # 'rest_framework.authentication.SessionAuthentication',
         # 'rest_framework.authentication.TokenAuthentication',
-        # 'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
 }
 
-# SIMPLE_JWT = {
-#     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=10),
-#     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
-#     "TOKEN_OBTAIN_SERIALIZER": "accounts.api.v1.serializer.MyTokenObtainPairSerializer",
-# }
+SIMPLE_JWT = {
+    'AUTH_HEADER_TYPES': ('Bearer',),
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=2),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    # "TOKEN_OBTAIN_SERIALIZER": "accounts.api.v1.serializer.MyTokenObtainPairSerializer",
+}
 
 # smtp for otp by email
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_USE_TLS = True
 MAIL_PORT=config('MAIL_PORT', default='587')
-EMAIL_HOST_USER=config('EMAIL_HOST_USER', default="maktab119smtp@gmail.com")
+EMAIL_HOST_USER=config('EMAIL_HOST_USER', default="otp.django@gmail.com")
 EMAIL_HOST_PASSWORD=config('EMAIL_HOST_PASSWORD', default="<PASSWORD>")
 
 

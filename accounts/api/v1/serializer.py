@@ -1,0 +1,178 @@
+import redis
+from django.contrib.auth import authenticate
+from django.template.loader import render_to_string
+from accounts.models import *
+from rest_framework import serializers
+from rest_framework_simplejwt.tokens import RefreshToken
+from django.conf import settings
+from ...otp_redis import *
+from django.core.mail import send_mail
+
+redis_client = redis.StrictRedis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=settings.REDIS_DB)
+
+
+class SignInPassSerializer(serializers.Serializer):
+    username = serializers.CharField(required=True, label="username")
+    password = serializers.CharField(required=True, write_only=True, label="password")
+
+    def get_token(self, user):
+        token = RefreshToken.for_user(user)
+        token['username'] = user.username
+        return {
+            'access': str(token.access_token),
+            'refresh': str(token),
+            'role': user.role
+        }
+
+    def validate(self, data):
+        username = data.get("username")
+        password = data.get("password")
+
+        if not username or not password:
+            raise serializers.ValidationError({"detail": "نام کاربری و رمز عبور الزامی هستند."})
+
+        user = authenticate(username=username, password=password)
+        if not user:
+            raise serializers.ValidationError(
+                {"detail": "نام کاربری یا رمز عبور اشتباه است. لطفاً دوباره امتحان کنید."})
+        if not user.is_active:
+            raise serializers.ValidationError({"detail": "حساب کاربری شما غیرفعال است."})
+
+        return {
+            "user": user,
+            "token": self.get_token(user)
+        }
+
+
+class SendOtpSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=True, label="email")
+
+    def validate_email(self, data):
+        user = CustomUser.objects.filter(email__iexact=data).first()
+        if not user:
+            raise serializers.ValidationError("کاربری با این ایمیل یافت نشد.")
+        if not user.is_active:
+            raise serializers.ValidationError("حساب کاربری غیرفعال است.")
+        return data
+
+
+class SignInOtpSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=True, label="email")
+    otp = serializers.CharField(required=True, label="otp")
+
+    def get_token(self, user):
+        token = RefreshToken.for_user(user)
+        token['username'] = user.username
+        return {
+            'access': str(token.access_token),
+            'refresh': str(token),
+            'role': user.role
+        }
+
+    def validate(self, data):
+        email = data.get("email")
+        otp = data.get("otp")
+
+        try:
+            user = CustomUser.objects.get(email=email)
+            if not user.is_active:
+                raise serializers.ValidationError({"detail": "حساب کاربری غیرفعال است."})
+            if not verify_otp(email, otp):
+                raise serializers.ValidationError({"detail": "کد OTP نامعتبر یا منقضی شده است."})
+            return {
+                "user": user,
+                "token": self.get_token(user)
+            }
+
+        except CustomUser.DoesNotExist:
+            raise serializers.ValidationError({"detail": "کاربری با این ایمیل یافت نشد."})
+
+
+class SignUpSerializer(serializers.ModelSerializer):
+    confirm_password = serializers.CharField(write_only=True, max_length=255, label='confirm')
+
+    class Meta:
+        model = CustomUser
+        fields = ['email', 'username', 'password', 'confirm_password']
+        extra_kwargs = {'password': {'write_only': True}}
+
+    def validate(self, data):
+        if data.get('password') != data.get('confirm_password'):
+            raise serializers.ValidationError({"confirm_password": "The password and its repetition do not match. Please check again."})
+        return data
+
+    def create(self, validated_data):
+        validated_data.pop('confirm_password')
+        return CustomUser.objects.create_user(**validated_data)
+
+    def to_representation(self, instance):
+        return {
+            "email": instance.email,
+            "username": instance.username
+        }
+
+
+class SignOutSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CustomUser
+        fields = ('id', 'email')
+
+
+class AddressSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True)
+
+    class Meta:
+        model = Address
+        # fields = '__all__'
+        fields = ['id', 'user', 'username', 'province', 'city', 'street', 'zip_code']
+
+
+class CustomUserSerializer(serializers.ModelSerializer):
+    address = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CustomUser
+        fields = ['id', 'username', 'tell', 'email', 'password', 'role', 'address']
+
+    extra_kwargs = {
+        'password': {'write_only': True},
+    }
+
+    def get_address(self, obj):
+        addresses = obj.addresses.all()
+        return [{
+            'id': address.id,
+            'province': address.province,
+            'city': address.city,
+            'street': address.street,
+            'zip_code': address.zip_code,
+            'created_at': address.created_at,
+            'updated_at': address.updated_at,
+        } for address in addresses]
+
+    def validate_tell(self, data):
+        if data == "":
+            data = None
+        if data:
+            qs = CustomUser.objects.filter(tell=data)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError("این شماره قبلاً ثبت شده.")
+        return data
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CustomUser
+        fields = ['id', 'username', 'tell', 'email', 'password']
+        read_only_fields = ('id',)
+
+    def update(self, instance, validated_data):
+        password = validated_data.pop('password', None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        if password:
+            instance.set_password(password)
+        instance.save()
+        return instance
