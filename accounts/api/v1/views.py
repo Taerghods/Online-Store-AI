@@ -7,9 +7,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from .serializer import *
 from ...otp_redis import generate_otp
-from django.template.loader import render_to_string
-from django.core.mail import send_mail
-from django.conf import settings
 
 
 class SignUpAPIView(GenericAPIView):
