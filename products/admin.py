@@ -5,9 +5,7 @@ from .models import *
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ('name', 'parent', 'slug', 'is_sub_category', 'created_at', 'updated_at', 'is_deleted')
-    list_filter = ('created_at',)
-    ordering = ('-created_at',)
+    list_display = ('name', 'parent', 'slug', 'is_sub_category')
     prepopulated_fields = {'slug': ('name',)}
 
 
@@ -21,10 +19,8 @@ class ImageInline(admin.TabularInline):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ('name', 'brand', 'stock', 'stock_remaining', 'price', 'created_at', 'updated_at', 'is_deleted', 'category')
-    list_filter = ('created_at',)
+    list_display = ('name', 'brand', 'stock', 'stock_remaining', 'price', 'category', 'created_at', 'updated_at', 'is_deleted')
     search_fields = ('name', 'brand')
-    ordering = ('-created_at',)
     inlines = [ImageInline]
 
 

@@ -1,0 +1,178 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2025-04-14 11:01+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+#: products/models.py:20
+msgid "name"
+msgstr "نام"
+
+#: products/models.py:21
+msgid "brand"
+msgstr "برند"
+
+#: products/models.py:22
+msgid "stock"
+msgstr "موجودی کل"
+
+#: products/models.py:23
+msgid "stock_remaining"
+msgstr "موجودی مانده"
+
+#: products/models.py:24
+msgid "price"
+msgstr "قیمت"
+
+#: products/models.py:25
+msgid "category"
+msgstr "دسته بندی"
+
+#: templates/about.html:10 templates/about.html:19 templates/footer.html:10
+msgid "About Us"
+msgstr "درباه ما"
+
+#: templates/about.html:23
+msgid "At Sanas, style meets quality in every step."
+msgstr "در ساناس ، سبک و کیفیت  هم‌قدم‌اند."
+
+#: templates/about.html:24
+msgid ""
+"We offer a curated collection of bags and shoes designed to bring elegance, "
+"comfort, and character to your everyday look."
+msgstr "ما مجموعه‌ای خاص از کیف و کفش را با دقت انتخاب کرده‌ایم تا به استایل روزمره شما زیبایی، راحتی و اصالت ببخشند."
+
+#: templates/about.html:25
+msgid ""
+"Driven by a passion for fashion and a love for details, our goal is to "
+"create a smooth, satisfying shopping experience—from the moment you visit "
+"our store to the moment your order arrives."
+msgstr "با عشقی عمیق به مد و نگاهی دقیق به جزئیات، ما تجربه‌ای روان، دلپذیر و حرفه‌ای از خرید را برایتان رقم می‌زنیم از لحظه‌ای که وارد سایت می‌شوید تا زمانی که سفارش‌تان به‌دست‌تان می‌رسد."
+
+#: templates/about.html:26
+msgid "Sanas is more than a shop; it’s where your unique style comes to life."
+msgstr "ساناس فقط یک فروشگاه نیست؛ جایی‌ست که استایل منحصربه‌فرد شما جان می‌گیرد."
+
+#: templates/contact.html:10 templates/footer.html:16
+msgid "Contact Us"
+msgstr "نماس با ما"
+
+#: templates/contact.html:20
+msgid "Send us a message"
+msgstr "ارسال پیام به ما"
+
+#: templates/contact.html:22 templates/panel_customer.html:22
+msgid "Your Name"
+msgstr "نام"
+
+#: templates/contact.html:23 templates/panel_customer.html:23
+msgid "Your Email"
+msgstr "ایمیل"
+
+#: templates/contact.html:24 templates/panel_customer.html:24
+msgid "Your Message"
+msgstr "پیام"
+
+#: templates/contact.html:26 templates/panel_customer.html:26
+msgid "Send"
+msgstr "ارسال"
+
+#: templates/contact.html:34
+msgid "Contact Information"
+msgstr "اطلاعات تماس"
+
+#: templates/contact.html:35
+msgid "You can reach us through the following ways:"
+msgstr "می‌تونید از طریق راه‌های زیر با ما در ارتباط باشید:"
+
+#: templates/contact.html:37
+msgid "Address:"
+msgstr "آدرس"
+
+#: templates/contact.html:37
+msgid "123 Ammar Street, Tehran, Iran"
+msgstr "تهران، ایران، خیابان عمار ۱۲۳"
+
+#: templates/contact.html:38
+msgid "Phone:"
+msgstr "تلفن"
+
+#: templates/contact.html:39
+msgid "Email:"
+msgstr "ایمیل"
+
+#: templates/footer.html:22
+msgid "Rules"
+msgstr "قوانین"
+
+#: templates/footer.html:29
+msgid "Get Social"
+msgstr "ما را در شبکه‌های اجتماعی دنبال کنید"
+
+#: templates/header.html:16
+msgid "SanaS"
+msgstr ""
+
+#: templates/home.html:18
+msgid "All Products"
+msgstr "همه محصولات"
+
+#: templates/panel_customer.html:10
+msgid "Customer panel"
+msgstr "پنل مشتریان"
+
+#: templates/panel_customer.html:20
+msgid "Edit Profile"
+msgstr "ویرایش پروفایل"
+
+#: templates/rules.html:10
+msgid "Rules Us"
+msgstr "قوانین ما"
+
+#: templates/rules.html:19
+msgid "Rules and Regulations"
+msgstr "قوانین و مقررات"
+
+#: templates/rules.html:23
+msgid ""
+"The cost of shipping and returning the goods is the responsibility of the "
+"customer."
+msgstr "هزینه ارسال و مرجوع کالا بر عهده‌ی مشتری می باشد."
+
+#: templates/rules.html:24
+msgid ""
+"On working days and normal days, except for official holidays and non-"
+"auction times, Tehran is shipped within 24 hours and the city is shipped "
+"within 72 hours."
+msgstr "در روزهای کاری و عادی به غیر از تعطیلات رسمی و تایم غیر حراج تهران ۲۴ساعته و شهرستان ۷۲ساعته ارسال میشود."
+
+#: templates/rules.html:25
+msgid ""
+"Exchanges are possible up to 24 hours after delivery of the goods with the "
+"coordination of the site admin."
+msgstr "تعویض تا 24 ساعت با هماهنگی ادمین سایت بعد از تحویل کالا امکان پذیر میباشد."
+
+#: templates/rules.html:26
+msgid "The response time is from 9 am to 9 pm."
+msgstr "ساعت پاسخگویی از ساعت ۹صبح تا ۹شب میباشد."
+
+#: templates/rules.html:27
+msgid "Payment is made online on the site."
+msgstr "پرداخت در سایت به صورت انلاین میباشد."
+
+#: templates/rules.html:28
+msgid "Shipping to Tehran is by courier and outside Tehran is by Pishtaz Post."
+msgstr "ارسال به تهران با پیک و خارج از تهران با پست پیشتاز میباشد."

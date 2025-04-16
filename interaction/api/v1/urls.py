@@ -4,7 +4,6 @@ from rest_framework.routers import DefaultRouter
 
 
 router = DefaultRouter()
-router.register(r'like', LikeModelViewSet),
 router.register(r'comment', CommentModelViewSet),
 
 urlpatterns = [

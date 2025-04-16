@@ -48,6 +48,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    # 'django.middleware.locale.LocaleMiddleware',    # for Translate
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -122,8 +123,10 @@ LANGUAGES = [
 LOCALE_PATHS = [os.path.join(BASE_DIR, 'locale'), ]
 
 # sudo apt install gettext
-# echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.zshrc
-# source ~/.zshrc
+#OR___> echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.zshrc
+#       source ~/.zshrc
+#OR---> echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.bashrc
+#       source ~/.bashrc
 # python manage.py makemessages -l fa
 # python manage.py compilemessages
 
@@ -194,15 +197,20 @@ EMAIL_HOST_USER=config('EMAIL_HOST_USER', default="otp.django@gmail.com")
 EMAIL_HOST_PASSWORD=config('EMAIL_HOST_PASSWORD', default="<PASSWORD>")
 
 
-CACHES = {
-    'default': {
-        'BACKEND': 'django_redis.cache.RedisCache',
-        'LOCATION': 'redis://localhost:6379/0',
-        'OPTIONS': {
-            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-        }
-    }
-}
+# CACHES = {
+#     'default': {
+#         'BACKEND': 'django_redis.cache.RedisCache',
+#         'LOCATION': 'redis://localhost:6379/0',
+#         'OPTIONS': {
+#             'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+#         }
+#     }
+# }
+
+REDIS_HOST = 'localhost'
+REDIS_PORT = 6379
+REDIS_DB = 0
+
 # in shell:
 #     from django.core.cache import cache
 #     cache.set("otp", "1234", timeout=120)

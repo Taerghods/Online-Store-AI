@@ -1,3 +1,4 @@
+from django.utils.translation import gettext_lazy as _
 from rest_framework.exceptions import ValidationError
 from accounts.models import *
 from products.models import *
@@ -5,9 +6,9 @@ from core.models import *
 
 
 class DiscountCode(TimeMixin):
-    code = models.CharField(max_length=6, unique=True)
-    discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0, validators=[MinValueValidator(0), MaxValueValidator(99)])
-    expires_at = models.DateTimeField(blank=True, null=True)
+    code = models.CharField(max_length=6, unique=True, verbose_name=_("کد"))
+    discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0, validators=[MinValueValidator(0), MaxValueValidator(99)], verbose_name=_("تخفیف"))
+    expires_at = models.DateTimeField(blank=True, null=True, verbose_name=_("انقضا"))
 
     def save(self, *args, **kwargs):
         if not self.expires_at:
@@ -24,22 +25,32 @@ class DiscountCode(TimeMixin):
         return f"Discount {self.discount}"
 
 
-class Order(TimeMixin):
-    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE)
-    address = models.OneToOneField(Address, on_delete=models.CASCADE)
-    status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده')], default='pending')
-    status_payment = models.CharField(max_length=20, choices=[('Paid', 'پرداخت شد'), ('Not_Paid', 'پرداخت نشد')], default='Not_Paid')
+class CartItem(models.Model):
+    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, verbose_name=_("محصول"))
+    quantity = models.PositiveIntegerField(default=1, verbose_name=_("تعداد"))
 
+    def __str__(self):
+        return f"{self.product.name} {self.quantity}"
+
+
+class Order(models.Model):
+    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
+    address = models.OneToOneField(Address, on_delete=models.CASCADE, verbose_name=_("آدرس"))
+    status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده')], default='pending', verbose_name=_("وضعیت خرید"))
+    status_payment = models.CharField(max_length=20, choices=[('Paid', 'پرداخت شد'), ('Not_Paid', 'پرداخت نشد')], default='Not_Paid', verbose_name=_("وضعیت پرداخت"))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ"))
 
     def __str__(self):
         return f"Order {self.id} - {self.user.username}"
 
 
-class OrderItem(TimeMixin):
-    order = models.ForeignKey(Order, on_delete=models.CASCADE)
-    product = models.ForeignKey(Product, on_delete=models.CASCADE)
-    quantity = models.PositiveIntegerField(default=1)
-    price_with_discount = models.PositiveIntegerField(default=0)
+class OrderItem(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, verbose_name=_("سفارش"))
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, verbose_name=_("محصول"))
+    quantity = models.PositiveIntegerField(default=1, verbose_name=_("تعداد"))
+    price_with_discount = models.PositiveIntegerField(default=0, verbose_name=_("فیمت بعد از تخفیف"))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ"))
 
     class Meta:
         unique_together = ('order', 'product')
@@ -83,10 +94,10 @@ class OrderItem(TimeMixin):
 
 
 class Receipt(TimeMixin):
-    order = models.OneToOneField(Order, on_delete=models.CASCADE)
-    discount_code = models.OneToOneField(DiscountCode, related_name='receipt_set' , null=True, blank=True, on_delete=models.SET_NULL)
-    total_price = models.PositiveIntegerField(default=0)
-    final_price = models.PositiveIntegerField(default=0)
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, verbose_name=_("سفارش"))
+    discount_code = models.OneToOneField(DiscountCode, related_name='receipt_set' , null=True, blank=True, on_delete=models.SET_NULL, verbose_name=_("کد تخفیف"))
+    total_price = models.PositiveIntegerField(default=0, verbose_name=_("قیمت کل"))
+    final_price = models.PositiveIntegerField(default=0, verbose_name=_("قیمت نهایی با تخفیف"))
 
     def calculate_total_price(self):
         return sum(item.price_with_discount for item in self.order.orderitem_set.all())
