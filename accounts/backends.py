@@ -1,10 +1,9 @@
 from django.contrib.auth.backends import ModelBackend
 from django.contrib.auth import get_user_model
-import redis
-from django.conf import settings
+from django.core.cache import cache
 from accounts.models import CustomUser
 
-redis_client = redis.StrictRedis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=settings.REDIS_DB)
+UserModel = get_user_model()
 
 
 class OTPBackend(ModelBackend):
@@ -14,7 +13,7 @@ class OTPBackend(ModelBackend):
             return None
         try:
             user = UserModel.objects.get(email=email)
-            stored_otp = redis_client.get(f"otp_{user.id}")
+            stored_otp = cache.get(f"otp_{user.id}")
             if stored_otp and stored_otp.decode() == otp:
                 return user
         except UserModel.DoesNotExist:

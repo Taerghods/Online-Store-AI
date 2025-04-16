@@ -5,6 +5,30 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from ...otp_redis import *
 
 
+class SignUpSerializer(serializers.ModelSerializer):
+    confirm_password = serializers.CharField(write_only=True, max_length=255, label='confirm')
+
+    class Meta:
+        model = CustomUser
+        fields = ['email', 'username', 'password', 'confirm_password']
+        extra_kwargs = {'password': {'write_only': True}}
+
+    def validate(self, data):
+        if data.get('password') != data.get('confirm_password'):
+            raise serializers.ValidationError({"confirm_password": "The password and its repetition do not match. Please check again."})
+        return data
+
+    def create(self, validated_data):
+        validated_data.pop('confirm_password')
+        return CustomUser.objects.create_user(**validated_data)
+
+    def to_representation(self, instance):
+        return {
+            "email": instance.email,
+            "username": instance.username
+        }
+
+
 class SignInPassSerializer(serializers.Serializer):
     username = serializers.CharField(required=True, label="username")
     password = serializers.CharField(required=True, write_only=True, label="password")
@@ -80,30 +104,6 @@ class SignInOtpSerializer(serializers.Serializer):
 
         except CustomUser.DoesNotExist:
             raise serializers.ValidationError({"detail": "کاربری با این ایمیل یافت نشد."})
-
-
-class SignUpSerializer(serializers.ModelSerializer):
-    confirm_password = serializers.CharField(write_only=True, max_length=255, label='confirm')
-
-    class Meta:
-        model = CustomUser
-        fields = ['email', 'username', 'password', 'confirm_password']
-        extra_kwargs = {'password': {'write_only': True}}
-
-    def validate(self, data):
-        if data.get('password') != data.get('confirm_password'):
-            raise serializers.ValidationError({"confirm_password": "The password and its repetition do not match. Please check again."})
-        return data
-
-    def create(self, validated_data):
-        validated_data.pop('confirm_password')
-        return CustomUser.objects.create_user(**validated_data)
-
-    def to_representation(self, instance):
-        return {
-            "email": instance.email,
-            "username": instance.username
-        }
 
 
 class SignOutSerializer(serializers.ModelSerializer):

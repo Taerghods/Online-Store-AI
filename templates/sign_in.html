@@ -1,111 +1,182 @@
 {% include 'link & script.html' %}
 {% block main %}
 <section class="bg-gray-100 flex items-center justify-center min-h-screen">
-    <div class="w-full max-w-sm">
-        <div class="bg-white p-8 rounded-xl shadow-md text-center">
-            <img src="../media/logo.png" alt="Instagram" class="w-24 mx-auto mb-8">
+  <div class="w-full max-w-sm">
+    <div class="bg-white p-8 rounded-xl shadow-md text-center">
+      <img src="../media/logo.png" alt="Logo" class="w-24 mx-auto mb-8">
 
-                <label for="id_username">Username:</label>
-                <input type="text" id="username" name="username" placeholder="نام کاربری" required class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 mb-8">
+      <!-- سوئیچ بین دو روش ورود -->
+      <div class="flex justify-center gap-4 mb-8">
+        <button id="switch-password" class="tab-btn bg-blue-500 text-white px-4 py-2 rounded">Login with Password</button>
+        <button id="switch-otp" class="tab-btn bg-gray-200 text-gray-700 px-4 py-2 rounded">Login with OTP</button>
+      </div>
 
-                <label for="id_password">Password:</label>
-                <div class="relative mb-8">
-                    <input type="password" id="password" name="password" placeholder="رمز عبور" required autocomplete="new-password" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 pr-10">
-                    <span onclick="togglePassword('password')" class="absolute inset-y-0 right-3 flex items-center cursor-pointer">👁️</span>
-                </div>
+      <!-- فرم ورود با رمز عبور -->
+      <form id="password-form">
+        <label for="username">Username:</label>
+        <input type="text" id="username" name="username" placeholder="نام کاربری" required
+               class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 mb-4">
 
-                {% if messages %}
-                    <ul class="mt-4 space-y-4">
-                        {% for message in messages %}
-                            <li class="p-4 rounded-lg text-white
-                                {% if message.tags == 'success' %} bg-green-500
-                                {% elif message.tags == 'error' %} bg-red-500
-                                {% else %} bg-yellow-500 {% endif %}">
-                                {{ message }}
-                            </li>
-                        {% endfor %}
-                    </ul>
-                {% endif %}
-
-                <a href="/otp" class="text-gray-600 text-sm">فراموشی رمز عبور؟</a>
-                <button type="submit" class="w-full bg-blue-500 text-white py-2 my-6 rounded-md">ورود</button>
+        <label for="password">Password:</label>
+        <div class="relative mb-6">
+          <input type="password" id="password" name="password" placeholder="رمز عبور" required
+                 class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 pr-10">
+          <span onclick="togglePassword('password')"
+                class="absolute inset-y-0 right-3 flex items-center cursor-pointer">👁️</span>
         </div>
-        <div class="bg-white p-4 rounded-xl shadow-md text-center mt-4">
-            <p>حساب کاربری ندارید؟ <a href="/sign_up" class="text-blue-500">ثبت‌نام کنید</a></p>
-        </div>
+
+        <button type="submit"
+                class="w-full bg-blue-500 text-white py-2 rounded-md">ورود با رمز</button>
+      </form>
+
+      <!-- مرحله اول: فقط ایمیل -->
+      <form id="otp-email-form" class="hidden">
+        <label for="email_step1">Email:</label>
+        <input type="email" id="email_step1" placeholder="ایمیل خود را وارد کنید" required
+               class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-400 mb-6">
+        <button type="submit"
+                class="w-full bg-green-500 text-white py-2 rounded-md">ارسال کد</button>
+      </form>
+
+      <!-- مرحله دوم: ورود با ایمیل و کد -->
+      <form id="otp-form" class="hidden">
+        <p class="text-green-600 font-semibold mb-4">کد به ایمیل‌تان ارسال شد.</p>
+
+        <input type="email" id="email_step2" name="email" hidden>
+
+        <label for="email_step2">Email:</label>
+        <input type="email" id="email_step2" name="email" required
+                class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-400 mb-4">
+
+
+        <label for="otp">OTP Code:</label>
+        <input type="text" id="otp" name="otp" placeholder="کد ارسال شده" required
+               class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-400 mb-6">
+
+        <button type="submit"
+                class="w-full bg-green-500 text-white py-2 rounded-md">ورود با کد</button>
+      </form>
+
+      <a href="/otp" class="text-gray-600 text-sm mt-4 inline-block">فراموشی رمز عبور؟</a>
     </div>
+
+    <div class="bg-white p-4 rounded-xl shadow-md text-center mt-4">
+      <p>حساب کاربری ندارید؟ <a href="/sign_up" class="text-blue-500">ثبت‌نام کنید</a></p>
+    </div>
+  </div>
 </section>
+
 <script>
-    function togglePassword(inputId) {
-        let input = document.getElementById(inputId);
-        if (input) {
-            input.type = input.type === "password" ? "text" : "password";
-        }
-    }
+  function togglePassword(inputId) {
+    let input = document.getElementById(inputId);
+    if (input) input.type = input.type === "password" ? "text" : "password";
+  }
 
-    document.addEventListener("DOMContentLoaded", function () {
-        document.querySelector("button[type='submit']").addEventListener("click", login);
+  // سوئیچ بین فرم‌ها
+  document.getElementById("switch-password").addEventListener("click", () => {
+    showForm("password-form");
+  });
+
+  document.getElementById("switch-otp").addEventListener("click", () => {
+    showForm("otp-email-form");
+  });
+
+  function showForm(formIdToShow) {
+    ["password-form", "otp-email-form", "otp-form"].forEach(id => {
+      document.getElementById(id).classList.add("hidden");
     });
+    document.getElementById(formIdToShow).classList.remove("hidden");
 
-    async function login(e) {
-        e.preventDefault();
+    setActiveTab(
+      formIdToShow === "password-form" ? "switch-password" : "switch-otp",
+      formIdToShow === "password-form" ? "switch-otp" : "switch-password"
+    );
+  }
 
-        try {
-            let response = await fetch('http://127.0.0.1:8000/accounts_api/SignIn_Password_API/', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    username: document.getElementById('username').value,
-                    password: document.getElementById('password').value,
-                }),
-                credentials: 'include' // در صورتی که از کوکی‌ها استفاده می‌کنید
-            });
+  function setActiveTab(activeId, inactiveId) {
+    document.getElementById(activeId).classList.remove("bg-gray-200", "text-gray-700");
+    document.getElementById(activeId).classList.add("bg-blue-500", "text-white");
+    document.getElementById(inactiveId).classList.remove("bg-blue-500", "text-white");
+    document.getElementById(inactiveId).classList.add("bg-gray-200", "text-gray-700");
+  }
 
-            let result = await response.json();
+  // ورود با رمز عبور
+  document.getElementById("password-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    try {
+      let res = await fetch('http://127.0.0.1:8000/accounts_api/SignInPassAPI/', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          username: document.getElementById("username").value,
+          password: document.getElementById("password").value,
+        })
+      });
 
-            if (response.ok) {
-                // ذخیره توکن در localStorage یا sessionStorage
-                localStorage.setItem('access_token', result.token.access); // ذخیره توکن دسترسی
-                localStorage.setItem('refresh_token', result.token.refresh); // ذخیره توکن تازه
-
-                window.location.href = "/";
-            } else {
-                alert(result.detail || "مشکلی پیش آمد. لطفاً دوباره امتحان کنید.");
-            }
-        } catch (error) {
-            console.error("خطا در ارسال درخواست:", error);
-            alert("مشکلی در ارتباط با سرور پیش آمد.");
-        }
+      let data = await res.json();
+      if (res.ok) {
+        localStorage.setItem('access_token', data.token.access);
+        localStorage.setItem('refresh_token', data.token.refresh);
+        window.location.href = "/";
+      } else {
+        alert(data.detail || "ورود ناموفق بود.");
+      }
+    } catch (error) {
+      alert("مشکلی در ارتباط با سرور پیش آمد.");
+      console.error(error);
     }
+  });
 
+  // مرحله اول OTP - ارسال ایمیل
+  document.getElementById("otp-email-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const email = document.getElementById("email_step1").value;
 
-    // برای استفاده از توکن در درخواست‌های بعدی:
-    async function fetchData() {
-        const token = localStorage.getItem('access_token'); // دریافت توکن از localStorage
+    try {
+      let res = await fetch('http://127.0.0.1:8000/accounts_api/SendOtpAPI/', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email})
+      });
 
-        try {
-            let response = await fetch('http://127.0.0.1:8000/some_endpoint/', {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                credentials: 'include' // در صورتی که از کوکی‌ها استفاده می‌کنید
-            });
-
-            let result = await response.json();
-
-            if (response.ok) {
-                console.log(result);
-            } else {
-                console.log("مشکلی پیش آمد.");
-            }
-        } catch (error) {
-            console.error("خطا در ارسال درخواست:", error);
-        }
+      let data = await res.json();
+      if (res.ok) {
+        document.getElementById("email_step2").value = email;
+        showForm("otp-form");
+      } else {
+        alert(data.detail || "ارسال کد ناموفق بود.");
+      }
+    } catch (error) {
+      alert("مشکلی در ارسال کد پیش آمد.");
+      console.error(error);
     }
+  });
 
+  // مرحله دوم OTP - ورود با کد
+  document.getElementById("otp-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    try {
+      let res = await fetch('http://127.0.0.1:8000/accounts_api/SignInOtpAPI/', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          email: document.getElementById("email_step2").value,
+          otp: document.getElementById("otp").value
+        })
+      });
+
+      let data = await res.json();
+      if (res.ok) {
+        localStorage.setItem('access_token', data.token.access);
+        localStorage.setItem('refresh_token', data.token.refresh);
+        window.location.href = "/";
+      } else {
+        alert(data.detail || "کد صحیح نیست.");
+      }
+    } catch (error) {
+      alert("مشکلی در ورود پیش آمد.");
+      console.error(error);
+    }
+  });
 </script>
 {% endblock main %}

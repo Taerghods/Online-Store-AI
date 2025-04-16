@@ -197,25 +197,21 @@ EMAIL_HOST_USER=config('EMAIL_HOST_USER', default="otp.django@gmail.com")
 EMAIL_HOST_PASSWORD=config('EMAIL_HOST_PASSWORD', default="<PASSWORD>")
 
 
-# CACHES = {
-#     'default': {
-#         'BACKEND': 'django_redis.cache.RedisCache',
-#         'LOCATION': 'redis://localhost:6379/0',
-#         'OPTIONS': {
-#             'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-#         }
-#     }
-# }
-
-REDIS_HOST = 'localhost'
-REDIS_PORT = 6379
-REDIS_DB = 0
+CACHES = {
+    'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': 'redis://localhost:6379/0',
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+        }
+    }
+}
 
 # in shell:
+#     exec(open("init_django.py").read())
 #     from django.core.cache import cache
 #     cache.set("otp", "1234", timeout=120)
-#     otp = cache.get("otp")
-#     print(otp)
+#     print(cache.get("otp"))
 
 # in redis-cli:
 #     ping-pong
