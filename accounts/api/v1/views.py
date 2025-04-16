@@ -5,6 +5,7 @@ from rest_framework.generics import GenericAPIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from core.permissions import *
 from .serializer import *
 from ...otp_redis import generate_otp
 
@@ -23,6 +24,7 @@ class SignUpAPIView(GenericAPIView):
 
 class SignInPassAPIView(APIView):
     serializer_class = SignInPassSerializer
+    permission_classes = [AllowAny]
 
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
@@ -36,6 +38,7 @@ class SignInPassAPIView(APIView):
 
 class SendOtpAPIView(APIView):
     serializer_class = SendOtpSerializer
+    permission_classes = [AllowAny]
 
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
@@ -48,6 +51,7 @@ class SendOtpAPIView(APIView):
 
 class SignInOtpAPIView(APIView):
     serializer_class = SignInOtpSerializer
+    permission_classes = [AllowAny]
 
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
@@ -61,6 +65,7 @@ class SignInOtpAPIView(APIView):
 
 class SignOutAPIView(APIView):
     serializer_class = SignOutSerializer
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
         logout(request)
@@ -71,12 +76,14 @@ class SignOutAPIView(APIView):
 
 
 class AddressModelViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsOperator]
     model = Address
     queryset = model.objects.all()
     serializer_class = AddressSerializer
 
 
 class CustomUserModelViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsOperator]
     model = CustomUser
     queryset = model.objects.all()
     serializer_class = CustomUserSerializer

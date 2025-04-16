@@ -1,5 +1,4 @@
 from django.contrib import admin
-
 from .forms import DiscountCodeAdminForm
 from .models import *
 
@@ -11,9 +10,15 @@ class DiscountCodeAdmin(admin.ModelAdmin):
     list_filter = ('created_at',)
 
 
+@admin.register(CartItem)
+class CartItemAdmin(admin.ModelAdmin):
+    list_display = ('user', 'product', 'quantity')
+    search_fields = ('user.username', 'product.name', 'quantity',)
+
+
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ('user', 'status_buy', 'status_payment', 'created_at', 'updated_at', 'is_deleted')
+    list_display = ('user', 'address', 'status_buy', 'status_payment', 'created_at')
     list_filter = ('created_at',)
     search_fields = ('user.username', 'receipt.created_at', 'status_buy', 'status_payment', 'created_at')
     ordering = ('-created_at',)
@@ -21,10 +26,8 @@ class OrderAdmin(admin.ModelAdmin):
 
 @admin.register(OrderItem)
 class OrderItemAdmin(admin.ModelAdmin):
-    list_display = ('order', 'product', 'quantity', 'price_with_discount', 'created_at', 'updated_at', 'is_deleted')
-    list_filter = ('created_at',)
-    search_fields = ('order.user.username', 'product.name', 'quantity', 'price_with_discount', 'created_at',)
-    ordering = ('-created_at',)
+    list_display = ('order', 'product', 'quantity', 'price_with_discount', 'created_at')
+    search_fields = ('order.user.username', 'product.name', 'quantity', 'price_with_discount',)
 
 
 @admin.register(Receipt)

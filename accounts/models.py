@@ -1,7 +1,7 @@
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
-from core.models import TimeMixin
+from django.utils.translation import gettext_lazy as _
 
 
 class CustomUserManager(BaseUserManager):
@@ -26,21 +26,27 @@ class CustomUserManager(BaseUserManager):
 
 
 class CustomUser(AbstractBaseUser, PermissionsMixin):
-    username = models.CharField(max_length=255, unique=True)
-    tell = models.CharField(max_length=11, unique=True, blank=True, null=True)
-    email = models.EmailField(unique=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-    role = models.CharField(max_length=20, choices=[('manager', 'مدیر'), ('supervisor', 'ناظر'), ('operator', 'اپراتور'), ('customer', 'مشتری')], default='customer')
+    class Roles(models.TextChoices):
+        MANAGER = 'manager', 'مدیر'
+        SUPERVISOR = 'supervisor', 'ناظر'
+        OPERATOR = 'operator', 'اپراتور'
+        CUSTOMER = 'customer', 'مشتری'
 
-    is_active = models.BooleanField()
-    is_staff = models.BooleanField()
-    is_superuser = models.BooleanField()
+
+    username = models.CharField(max_length=255, unique=True, verbose_name=_("نام"))
+    tell = models.CharField(max_length=11, unique=True, blank=True, null=True, verbose_name=_("تلفن"))
+    email = models.EmailField(unique=True, verbose_name=_("ایمیل"))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ ایجاد"))
+    updated_at = models.DateTimeField(auto_now=True, verbose_name=_("تاریخ ویرایش"))
+    role = models.CharField(max_length=20, choices=Roles.choices, default=Roles.CUSTOMER, verbose_name=_("نقش"))
+
+    is_active = models.BooleanField(default=True)
+    is_staff = models.BooleanField(default=False)
+    is_superuser = models.BooleanField(default=False)
 
     is_verified = models.BooleanField(null=True, blank=True)
 
     objects = CustomUserManager()
-    backend = 'accounts.backend.ModelBackend'
 
     USERNAME_FIELD = 'username'
     REQUIRED_FIELDS = ['email']
@@ -70,12 +76,12 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         super().save(*args, **kwargs)
 
 
-class Address(TimeMixin):
-    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='addresses')
-    province = models.CharField(max_length=255)
-    city = models.CharField(max_length=255)
-    street = models.CharField(max_length=255)
-    zip_code = models.CharField(max_length=10)
+class Address(models.Model):
+    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='addresses', verbose_name=_("کاربر"))
+    province = models.CharField(max_length=255, verbose_name=_("استان"))
+    city = models.CharField(max_length=255, verbose_name=_("شهر"))
+    street = models.CharField(max_length=255, verbose_name=_("خیابان"))
+    zip_code = models.CharField(max_length=10, verbose_name=_("کدپستی"))
 
     def __str__(self):
         return f"{self.user.username} - {self.city}"

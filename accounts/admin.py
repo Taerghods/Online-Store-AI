@@ -29,7 +29,7 @@ class CustomUserAdmin(admin.ModelAdmin):
 
 @admin.register(Address)
 class AddressAdmin(admin.ModelAdmin):
-    list_display = ('province', 'city', 'street', 'zip_code', 'user', 'created_at', 'updated_at', 'is_deleted')
+    list_display = ('province', 'city', 'street', 'zip_code', 'user')
     list_filter = ('city',)
     search_fields = ('user.username', 'city')
     ordering = ('city',)

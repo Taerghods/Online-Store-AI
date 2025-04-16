@@ -56,13 +56,15 @@ class ProductSerializer(serializers.ModelSerializer):
     product_images = serializers.SerializerMethodField()
     discount = serializers.SerializerMethodField()
     expires_in = serializers.SerializerMethodField()
-    likes = serializers.IntegerField(source='likes.count', read_only=True)
     comments = serializers.IntegerField(source='comment_set.count', read_only=True)
+    rating = serializers.IntegerField(source='comment_set.rating', read_only=True)
     product_comments = serializers.SerializerMethodField()
     category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all())
+
     class Meta:
         model = Product
-        fields = ['id', 'name', 'brand', 'stock', 'stock_remaining', 'price', 'likes', 'category', 'discount', 'expires_in', 'comments', 'product_comments', 'product_images', 'images_1', 'images_2', 'images_3', 'images_4', 'images_5']
+        fields = ['id', 'name', 'brand', 'stock', 'stock_remaining', 'price', 'category', 'discount',
+                  'expires_in', 'rating', 'comments', 'product_comments', 'product_images', 'images_1', 'images_2', 'images_3', 'images_4', 'images_5']
 
     def validate(self, data):
         images = [data.get(f'images{i}') for i in range(1, 6)]
@@ -131,7 +133,7 @@ class ProductSerializer(serializers.ModelSerializer):
                 'product_id': comment.product.id,
                 'username' : comment.user.username,
                 'text': comment.text,
+                'rating': comment.rating,
                 'created_at': comment.created_at,
-                'likes': comment.likes.count(),
             })
         return comments
