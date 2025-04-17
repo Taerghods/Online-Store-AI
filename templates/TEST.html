@@ -1,0 +1,126 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+<section class="container mx-auto p-12 mb-12">
+    <div class="grid grid-cols-4 gap-4">
+
+        <div id="category-tree" class="text-sm space-y-1"></div>
+        <div id="product-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mt-4"></div>
+
+    </div>
+</section>
+
+<script>
+    async function fetchCategories() {
+        try {
+            const res = await fetch(`http://127.0.0.1:8000/products_api/CategoryShowAPI/`, {
+                headers: { 'Accept': 'application/json' }
+            });
+            const data = await res.json();
+            console.log('Fetched Categories:', data);
+            return Array.isArray(data) ? data : data.results || [];
+        } catch (err) {
+            console.error('Category fetch error:', err);
+            return [];
+        }
+    }
+
+    function buildCategoryTree(categories, parentId = null, visitedIds = new Set()) {
+        return categories
+            .filter(cat => {
+                return (cat.parent === null && parentId === null) || (String(cat.parent) === String(parentId));
+            })
+            .map(cat => {
+                // جلوگیری از حلقه: اگر این دسته قبلاً بازدید شده بود، دیگه ادامه نده
+                if (visitedIds.has(cat.id)) {
+                    console.warn('Loop detected in category tree at id:', cat.id);
+                    return { ...cat, children: [] };
+                }
+
+                // اضافه کردن به لیست بازدیدشده‌ها
+                const newVisited = new Set(visitedIds);
+                newVisited.add(cat.id);
+
+                return {
+                    ...cat,
+                    children: buildCategoryTree(categories, cat.id, newVisited)
+                };
+            });
+    }
+
+    function renderTree(tree, container) {
+        console.log('Rendering Tree:', tree);
+        tree.forEach(cat => {
+            const li = document.createElement('li');
+            li.className = 'ml-2';
+
+            const btn = document.createElement('button');
+            btn.textContent = cat.name;
+            btn.className = 'text-right w-full px-2 py-1 hover:text-pink-400';
+            btn.onclick = () => {
+                document.querySelectorAll('button.active').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                fetchProducts(cat.id);
+            };
+
+            li.appendChild(btn);
+
+            if (cat.children.length > 0) {
+                const childUl = document.createElement('ul');
+                childUl.className = 'ml-4 border-r border-gray-600 pr-2';
+                renderTree(cat.children, childUl);
+                li.appendChild(childUl);
+            }
+
+            container.appendChild(li);
+        });
+    }
+
+    async function fetchProducts(categoryId) {
+        try {
+            const res = await fetch(`http://127.0.0.1:8000/products_api/ProductByCategory/?category=${categoryId}`);
+            const data = await res.json();
+            renderProducts(data.results || []);
+        } catch (err) {
+            console.error('Product fetch error:', err);
+        }
+    }
+
+    function renderProducts(products) {
+        const container = document.getElementById('product-list');
+        container.innerHTML = '';
+        console.log('Rendering Products:', products);
+        if (!products.length) {
+            container.innerHTML = '<p class="text-center col-span-3 text-gray-500">محصولی یافت نشد</p>';
+            return;
+        }
+
+        products.forEach(prod => {
+            const card = document.createElement('div');
+            card.className = 'bg-white p-4 shadow rounded-xl';
+
+            card.innerHTML = `
+                <img src="${prod.product_images?.[0] || ''}" alt="${prod.name}" class="h-40 w-full object-cover rounded-md mb-2"/>
+                <h3 class="text-lg font-bold">${prod.name}</h3>
+                <p class="text-sm text-gray-500">${prod.brand}</p>
+                <p class="text-pink-600 font-semibold mt-1">${Number(prod.price).toLocaleString()} تومان</p>
+                ${prod.discount ? `<p class="text-green-500 text-sm">تخفیف: ${prod.discount}%</p>` : ''}
+            `;
+
+            container.appendChild(card);
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        const categories = await fetchCategories();
+        const treeData = buildCategoryTree(categories);
+        const container = document.getElementById('category-tree');
+        container.innerHTML = '';
+        const ul = document.createElement('ul');
+        renderTree(treeData, ul);
+        container.appendChild(ul);
+    });
+</script>
+{% endblock main %}
+{% include 'footer.html' %}

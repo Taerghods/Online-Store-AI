@@ -1,3 +1,5 @@
+from rest_framework.generics import get_object_or_404
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import viewsets, status
 from rest_framework.views import APIView
@@ -29,28 +31,91 @@ class DiscountModelViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAdminUser | IsProductManager | ReadOnlyForSupervisor]
 
 
-class ProductListView(APIView):
-    def get(self, request):
-        # نمایش همه محصولات
-        products = Product.objects.all()
-        product_serializer = ProductSerializer(products, many=True)
+class ProductByCategoryAPIView(APIView):
+    permission_classes = []  # AllowAny هم می‌تونی بزاری اگه احراز هویت نمی‌خوای
 
-        # نمایش دسته‌بندی‌ها
-        categories = Category.objects.all()
-        category_serializer = CategorySerializer(categories, many=True)
+    def get_subcategories(self, category):
+        subcategories = Category.objects.filter(parent=category)
+        ids = [category.id]
+        for sub in subcategories:
+            ids += self.get_subcategories(sub)
+        return ids
 
-        return Response({"products": product_serializer.data, "categories": category_serializer.data}, status=status.HTTP_200_OK)
+    def get(self, request, *args, **kwargs):
+        category_id = request.GET.get('category')
+        if not category_id:
+            return Response({"error": "پارامتر category الزامی است."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            category = Category.objects.get(id=category_id)
+        except Category.DoesNotExist:
+            return Response({"error": "دسته‌بندی پیدا نشد."}, status=status.HTTP_404_NOT_FOUND)
+
+        all_category_ids = self.get_subcategories(category)
+        products = Product.objects.filter(category_id__in=all_category_ids)
+        serializer = ProductShowSerializer(products, many=True, context={'request': request})
+        return Response({"results": serializer.data}, status=status.HTTP_200_OK)
 
 
-class CategoryProductListView(APIView):
-    def get(self, request, slug):
-        # دریافت دسته‌بندی خاص بر اساس slug
-        category = Category.objects.filter(slug=slug).first()
-        if not category:
-            return Response({"error": "Category not found"}, status=status.HTTP_404_NOT_FOUND)
+class CategoryShowAPIView(APIView):
+    permission_classes = [AllowAny]
+    model = Category
+    serializer_class = CategoryShowSerializer
 
-        # دریافت محصولات مرتبط با این دسته‌بندی
-        products = Product.objects.filter(category=category)
-        product_serializer = ProductSerializer(products, many=True)
+    def get(self, request, pk=None, *args, **kwargs):
+        if pk is None:
+            model_list = self.model.objects.all()
+            serializer = self.serializer_class(model_list, many=True, context={'request': request})
+            return Response(serializer.data, status=status.HTTP_200_OK)
 
-        return Response(product_serializer.data, status=status.HTTP_200_OK)
+        model_obj = get_object_or_404(self.model, id=pk)
+        serializer = self.serializer_class(model_obj)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class ProductShowAPIView(APIView):
+    permission_classes = [AllowAny]
+    model = Product
+    serializer_class = ProductShowSerializer
+
+    def get(self, request, pk=None, *args, **kwargs):
+        category_id = request.GET.get('category')  # 👈 گرفتن category از URL
+
+        if pk is None:
+            queryset = self.model.objects.all()
+            if category_id:
+                queryset = queryset.filter(category_id=category_id)  # 👈 فیلتر بر اساس دسته‌بندی
+            serializer = self.serializer_class(queryset, many=True, context={'request': request})
+            return Response(serializer.data, status=status.HTTP_200_OK)
+
+        model_obj = get_object_or_404(self.model, id=pk)
+        serializer = self.serializer_class(model_obj)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+
+# class ProductListView(APIView):
+#     def get(self, request):
+#         # نمایش همه محصولات
+#         products = Product.objects.all()
+#         product_serializer = ProductSerializer(products, many=True, context={'request': request})
+#
+#         # نمایش دسته‌بندی‌ها
+#         categories = Category.objects.all()
+#         category_serializer = CategorySerializer(categories, many=True, context={'request': request})
+#
+#         return Response({"products": product_serializer.data, "categories": category_serializer.data}, status=status.HTTP_200_OK)
+#
+#
+# class CategoryProductListView(APIView):
+#     def get(self, request, slug):
+#         # دریافت دسته‌بندی خاص بر اساس slug
+#         category = Category.objects.filter(slug=slug).first()
+#         if not category:
+#             return Response({"error": "Category not found"}, status=status.HTTP_404_NOT_FOUND)
+#
+#         # دریافت محصولات مرتبط با این دسته‌بندی
+#         products = Product.objects.filter(category=category)
+#         product_serializer = ProductSerializer(products, many=True)
+#
+#         return Response(product_serializer.data, status=status.HTTP_200_OK)
