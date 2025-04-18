@@ -9,7 +9,7 @@ router.register(r'address', AddressModelViewSet),
 
 urlpatterns = [
     path('', include(router.urls)),
-
+    path('VerifyOtpAPI/', VerifyOtpAPIView.as_view(), name='verify_otp'),
     path('SignUpAPI/', SignUpAPIView.as_view(), name='SignUpAPI'),
     path('SignInPassAPI/', SignInPassAPIView.as_view(), name='SignInPassAPI'),
     path('SendOtpAPI/', SendOtpAPIView.as_view(), name='SendOtpAPI'),

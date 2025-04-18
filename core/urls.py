@@ -19,4 +19,3 @@ urlpatterns = [
     path('products/', TemplateView.as_view(template_name="products.html"), name='products'),
     path('test/', TemplateView.as_view(template_name="TEST.html"), name='test'),
 ]
-

@@ -10,7 +10,7 @@ class SignUpSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CustomUser
-        fields = ['email', 'username', 'password', 'confirm_password']
+        fields = ['username', 'email', 'password', 'confirm_password']
         extra_kwargs = {'password': {'write_only': True}}
 
     def validate(self, data):
@@ -27,6 +27,16 @@ class SignUpSerializer(serializers.ModelSerializer):
             "email": instance.email,
             "username": instance.username
         }
+
+    def validate_email(self, value):
+        if CustomUser.objects.filter(email=value).exists():
+            raise serializers.ValidationError("این ایمیل قبلاً ثبت شده.")
+        return value
+
+    def validate_username(self, value):
+        if CustomUser.objects.filter(username=value).exists():
+            raise serializers.ValidationError("این نام کاربری قبلاً استفاده شده.")
+        return value
 
 
 class SignInPassSerializer(serializers.Serializer):

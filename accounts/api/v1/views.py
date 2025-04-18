@@ -10,6 +10,25 @@ from .serializer import *
 from ...otp_redis import generate_otp
 
 
+class VerifyOtpAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email = request.data.get("email")
+        otp = request.data.get("otp")
+
+        if not email or not otp:
+            return Response({"message": "ایمیل و کد OTP اجباری هستند."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if verify_otp(email, otp):
+            user = CustomUser.objects.filter(email=email).first()
+            if user:
+                user.is_verified = True
+                user.save()
+            return Response({"message": "OTP تایید شد."}, status=status.HTTP_200_OK)
+        return Response({"message": "کد OTP نامعتبر است."}, status=status.HTTP_400_BAD_REQUEST)
+
+
 class SignUpAPIView(GenericAPIView):
     permission_classes = [AllowAny]
     serializer_class = SignUpSerializer
@@ -18,6 +37,7 @@ class SignUpAPIView(GenericAPIView):
         serializer = self.serializer_class(data=request.data)
         if serializer.is_valid():
             user = serializer.save()
+            generate_otp(user.email)
             return Response({"message": "Registered successfully"}, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
