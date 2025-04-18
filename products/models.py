@@ -12,6 +12,9 @@ class Category(models.Model):
     slug = models.SlugField(max_length=255, unique=True, allow_unicode=True, blank=True, null=True)
     is_sub_category = models.BooleanField(default=False)
 
+    def get_product_count(self):
+        return self.product_set.filter(is_deleted=False).count()
+
     def __str__(self):
         return f"{self.name}"
 
@@ -27,9 +30,13 @@ class Product(TimeMixin):
     def save(self, *args, **kwargs):
         if self.pk is None or self.stock_remaining == 0:
             self.stock_remaining = self.stock
-
         super().save(*args, **kwargs)
 
+    def get_discounted_price(self):
+        if self.discount and self.discount.is_valid():
+            discount_amount = (self.price * self.discount.discount) / 100
+            return int(self.price - discount_amount)
+        return self.price
 
     def __str__(self):
         return f"{self.name} ({self.brand})"
@@ -42,8 +49,9 @@ class Image(models.Model):
 
 class Discount(TimeMixin):
     product = models.OneToOneField(Product, on_delete=models.CASCADE, verbose_name=_("محصول"))
-    discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0, validators=[MinValueValidator(0), MaxValueValidator(99)], verbose_name=_("تخفیف"))
+    discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0, validators=[MinValueValidator(0), MaxValueValidator(99)], verbose_name=_("درصد تخفیف"))
     expires_at = models.DateTimeField(blank=True, null=True, verbose_name=_("انقضا"))
+    is_active = models.BooleanField(default=True, verbose_name=_("فعال"))
 
     def save(self, *args, **kwargs):
         if not self.expires_at:
@@ -52,7 +60,7 @@ class Discount(TimeMixin):
 
 
     def is_valid(self):
-        return not self.is_deleted and now() <= self.expires_at
+        return self.is_active and not self.is_deleted and now() <= self.expires_at
 
 
     def __str__(self):

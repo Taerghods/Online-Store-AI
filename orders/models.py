@@ -6,23 +6,24 @@ from core.models import *
 
 
 class DiscountCode(TimeMixin):
-    code = models.CharField(max_length=6, unique=True, verbose_name=_("کد"))
-    discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0, validators=[MinValueValidator(0), MaxValueValidator(99)], verbose_name=_("تخفیف"))
+    code = models.CharField(max_length=20, unique=True, verbose_name=_("کد تخفیف"))
+    discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0,
+                                 validators=[MinValueValidator(0), MaxValueValidator(99)],
+                                 verbose_name=_("درصد تخفیف"))
+    max_discount = models.IntegerField(null=True, blank=True, verbose_name=_("حداکثر تخفیف"))
     expires_at = models.DateTimeField(blank=True, null=True, verbose_name=_("انقضا"))
+    is_active = models.BooleanField(default=True, verbose_name=_("فعال"))
 
     def save(self, *args, **kwargs):
         if not self.expires_at:
             self.expires_at = now() + timedelta(days=3)
         super().save(*args, **kwargs)
 
-
     def is_valid(self):
-        return self.expires_at and not self.is_deleted and now() <= self.expires_at
-        # return not self.is_deleted and now() <= self.expires_at
-
+        return self.is_active and not self.is_deleted and now() <= self.expires_at
 
     def __str__(self):
-        return f"Discount {self.discount}"
+        return f"{self.code} - {self.discount}%"
 
 
 class CartItem(models.Model):

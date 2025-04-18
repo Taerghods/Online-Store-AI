@@ -60,7 +60,7 @@ class ProductByCategoryAPIView(APIView):
 class CategoryShowAPIView(APIView):
     permission_classes = [AllowAny]
     model = Category
-    serializer_class = CategoryShowSerializer
+    serializer_class = CategorySerializer
 
     def get(self, request, pk=None, *args, **kwargs):
         if pk is None:
@@ -119,3 +119,40 @@ class ProductShowAPIView(APIView):
 #         product_serializer = ProductSerializer(products, many=True)
 #
 #         return Response(product_serializer.data, status=status.HTTP_200_OK)
+
+
+# class CategoryViewSet(viewsets.ModelViewSet):
+#     permission_classes = [AllowAny]
+#     queryset = Category.objects.filter(is_deleted=False)
+#     serializer_class = CategorySerializer
+#
+#     def get_queryset(self):
+#         return Category.objects.filter(parent=None, is_deleted=False)
+#
+#     @action(detail=True, methods=['get'], permission_classes=[AllowAny])
+#     def subcategories(self, request, pk=None):
+#         category = self.get_object()
+#         subcategories = category.category_set.filter(is_deleted=False)
+#         serializer = self.get_serializer(subcategories, many=True)
+#         return Response(serializer.data)
+#
+#
+# class ProductViewSet(viewsets.ModelViewSet):
+#     permission_classes = [AllowAny]
+#     queryset = Product.objects.filter(is_deleted=False)
+#     serializer_class = ProductSerializer
+#
+#     def get_queryset(self):
+#         category_slug = self.request.query_params.get('category', None)
+#         if category_slug == 'all':
+#             return Product.objects.filter(is_deleted=False)
+#         elif category_slug:
+#             category = get_object_or_404(Category, slug=category_slug, is_deleted=False)
+#             return Product.objects.filter(category=category, is_deleted=False)
+#         return Product.objects.filter(is_deleted=False)
+#
+#     @action(detail=True, methods=['get'], permission_classes=[AllowAny])
+#     def images(self, request, pk=None):
+#         product = self.get_object()
+#         images = product.image_set.all()
+#         return Response([img.product_image.url for img in images])

@@ -4,9 +4,20 @@ from django.utils import timezone
 
 
 class CategorySerializer(serializers.ModelSerializer):
+    product_count = serializers.SerializerMethodField()
+    subcategories = serializers.SerializerMethodField()
+
     class Meta:
         model = Category
-        fields = ['id', 'name', 'parent', 'slug', 'is_sub_category']
+        fields = ['id', 'name', 'slug', 'parent', 'is_sub_category',
+                 'product_count', 'subcategories']
+
+    def get_product_count(self, obj):
+        return obj.get_product_count()
+
+    def get_subcategories(self, obj):
+        subcategories = obj.category_set.filter(is_deleted=False)
+        return CategorySerializer(subcategories, many=True).data
 
 
 class DiscountSerializer(serializers.ModelSerializer):
@@ -137,12 +148,6 @@ class ProductSerializer(serializers.ModelSerializer):
                 'created_at': comment.created_at,
             })
         return comments
-
-
-class CategoryShowSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Category
-        fields = ['name', 'parent', 'is_sub_category']
 
 
 class ProductShowSerializer(serializers.ModelSerializer):

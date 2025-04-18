@@ -1,14 +1,22 @@
+from django.utils.translation import gettext_lazy as _
 from django.contrib import admin
 from .forms import DiscountCodeAdminForm
 from .models import *
 
 
+
 @admin.register(DiscountCode)
 class DiscountCodeAdmin(admin.ModelAdmin):
     form = DiscountCodeAdminForm
-    list_display = ('discount', 'expires_at', 'created_at', 'updated_at', 'is_deleted')
-    list_filter = ('created_at',)
+    list_display = ('code', 'discount', 'max_discount', 'expires_at', 'is_valid', 'created_at', 'updated_at', 'is_deleted')
+    list_filter = ('created_at', 'expires_at', 'is_active', 'is_deleted')
+    search_fields = ('code',)
+    readonly_fields = ('created_at', 'updated_at')
 
+    def is_valid(self, obj):
+        return obj.is_valid()
+    is_valid.boolean = True
+    is_valid.short_description = _('معتبر')
 
 @admin.register(CartItem)
 class CartItemAdmin(admin.ModelAdmin):
