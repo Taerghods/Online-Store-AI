@@ -98,23 +98,21 @@ class SignOutAPIView(APIView):
 
 
 class AddressModelViewSet(viewsets.ModelViewSet):
-    permission_classes = [IsOperator]
     model = Address
     queryset = model.objects.all()
     serializer_class = AddressSerializer
 
 
 class CustomUserModelViewSet(viewsets.ModelViewSet):
-    permission_classes = [IsOperator]
     model = CustomUser
     queryset = model.objects.all()
     serializer_class = CustomUserSerializer
 
 
-class UserProfileAPIView(APIView):
+class ProfileAPIView(APIView):
     permission_classes = [IsAuthenticated]
     model = CustomUser
-    serializer_class = UserProfileSerializer
+    serializer_class = ProfileSerializer
 
     def get(self, request):
         model_obj = get_object_or_404(self.model, id=request.user.id)

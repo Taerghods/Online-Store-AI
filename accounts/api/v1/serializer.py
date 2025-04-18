@@ -122,6 +122,9 @@ class SignOutSerializer(serializers.ModelSerializer):
         fields = ('id', 'email')
 
 
+# ====================================
+
+
 class AddressSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
 
@@ -149,9 +152,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
             'province': address.province,
             'city': address.city,
             'street': address.street,
-            'zip_code': address.zip_code,
-            'created_at': address.created_at,
-            'updated_at': address.updated_at,
+            'zip_code': address.zip_code
         } for address in addresses]
 
     def validate_tell(self, data):
@@ -166,17 +167,43 @@ class CustomUserSerializer(serializers.ModelSerializer):
         return data
 
 
-class UserProfileSerializer(serializers.ModelSerializer):
+class ProfileSerializer(serializers.ModelSerializer):
+    address = serializers.SerializerMethodField()
+
     class Meta:
         model = CustomUser
-        fields = ['id', 'username', 'tell', 'email', 'password']
-        read_only_fields = ('id',)
+        fields = ['username', 'tell', 'email', 'password', 'address']
 
-    def update(self, instance, validated_data):
+    extra_kwargs = {
+        'password': {'write_only': True},
+    }
+
+    def get_address(self, obj):
+        addresses = obj.addresses.all()
+        return [{
+            'id': address.id,
+            'province': address.province,
+            'city': address.city,
+            'street': address.street,
+            'zip_code': address.zip_code
+        } for address in addresses]
+
+    def validate_tell(self, data):
+        if data == "":
+            data = None
+        if data:
+            qs = CustomUser.objects.filter(tell=data)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError("این شماره قبلاً ثبت شده.")
+        return data
+
+    def coding_password(self, instance, validated_data):
         password = validated_data.pop('password', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         if password:
-            instance.set_password(password)
+            instance.set_password(password)  # رمزگذاری می‌کنه
         instance.save()
         return instance

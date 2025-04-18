@@ -6,7 +6,7 @@ from rest_framework.routers import DefaultRouter
 router = DefaultRouter()
 router.register(r'category', CategoryModelViewSet),
 router.register(r'product', ProductModelViewSet),
-router.register(r'discount', DiscountModelViewSet)
+router.register(r'discount', DiscountModelViewSet),
 
 urlpatterns = [
     path('', include(router.urls)),
@@ -14,7 +14,4 @@ urlpatterns = [
     path('ProductByCategory/', ProductByCategoryAPIView.as_view(), name='ProductByCategory'),
     path('CategoryShowAPI/', CategoryShowAPIView.as_view(), name='CategoryShowAPI'),
     path('ProductShowAPI/', ProductShowAPIView.as_view(), name='ProductShowAPI'),
-
-
-
 ]
