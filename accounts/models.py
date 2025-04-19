@@ -8,6 +8,10 @@ class CustomUserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError('Users must have an email address')
+
+        if extra_fields.get("is_superuser"):
+            raise ValueError("Cannot create superuser with create_user. Use create_superuser instead.")
+
         user = self.model(email=self.normalize_email(email), **extra_fields)
         user.set_password(password)
         user.save()
@@ -22,7 +26,11 @@ class CustomUserManager(BaseUserManager):
             raise ValueError('Superuser must have is_staff=True.')
         if extra_fields.get('is_superuser') is not True:
             raise ValueError('Superuser must have is_superuser=True.')
-        return self.create_user(email, password, **extra_fields)
+
+        user = self.model(email=self.normalize_email(email), **extra_fields)
+        user.set_password(password)
+        user.save()
+        return user
 
 
 class CustomUser(AbstractBaseUser, PermissionsMixin):
@@ -38,7 +46,7 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     email = models.EmailField(unique=True, verbose_name=_("ایمیل"))
     created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ ایجاد"))
     updated_at = models.DateTimeField(auto_now=True, verbose_name=_("تاریخ ویرایش"))
-    role = models.CharField(max_length=20, choices=Roles.choices, default=Roles.CUSTOMER, verbose_name=_("نقش"))
+    role = models.CharField(max_length=20, choices=Roles.choices, default=Roles.CUSTOMER, null=True, blank=True, verbose_name=_("نقش"))
 
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
@@ -55,20 +63,22 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         return self.username
 
     def save(self, *args, **kwargs):
-        if not self.is_superuser:
-            if self.role == 'manager':
+        if self.is_superuser:
+            self.role = None
+        else:
+            if self.role == 'supervisor':
                 self.is_active = True
                 self.is_staff = True
-                self.is_superuser = True
-            elif self.role == 'supervisor':
+                self.is_superuser = False
+            elif self.role == 'manager':
                 self.is_active = True
                 self.is_staff = True
                 self.is_superuser = False
             elif self.role == 'operator':
                 self.is_active = True
-                self.is_staff = False
+                self.is_staff = True
                 self.is_superuser = False
-            else:  # 'customer'
+            else:  # customer
                 self.is_active = True
                 self.is_staff = False
                 self.is_superuser = False

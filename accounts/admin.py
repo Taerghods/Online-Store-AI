@@ -1,8 +1,9 @@
-from django.contrib import admin
+from core.admin import *
 from .models import *
 
+
 @admin.register(CustomUser)
-class CustomUserAdmin(admin.ModelAdmin):
+class CustomUserAdmin(OperatorOnlyAdmin):
     list_display = ('username', 'tell', 'email', 'role', 'is_active', 'is_staff', 'is_superuser', 'created_at', 'updated_at')
     list_filter = ('role', 'is_active', 'is_staff', 'is_superuser')
     search_fields = ('username', 'email', 'role')
@@ -28,7 +29,7 @@ class CustomUserAdmin(admin.ModelAdmin):
 
 
 @admin.register(Address)
-class AddressAdmin(admin.ModelAdmin):
+class AddressAdmin(OperatorOnlyAdmin):
     list_display = ('province', 'city', 'street', 'zip_code', 'user')
     list_filter = ('city',)
     search_fields = ('user.username', 'city')
