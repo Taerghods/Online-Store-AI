@@ -1,10 +1,8 @@
-from rest_framework.decorators import action
 from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import viewsets, status
 from rest_framework.views import APIView
-from core.permissions import *
 from .serializer import *
 from products.models import *
 
@@ -17,11 +15,9 @@ class CategoryModelViewSet(viewsets.ModelViewSet):
 
 
 class ProductModelViewSet(viewsets.ModelViewSet):
-    permission_classes = [IsProductManager]
     model = Product
     queryset = model.objects.all()
     serializer_class = ProductSerializer
-    permission_classes = [IsProductManager]
 
 
 class DiscountModelViewSet(viewsets.ModelViewSet):
@@ -29,12 +25,9 @@ class DiscountModelViewSet(viewsets.ModelViewSet):
     model = Discount
     queryset = model.objects.all()
     serializer_class = DiscountSerializer
-    # permission_classes = [permissions.IsAdminUser | IsProductManager | ReadOnlyForSupervisor]
 
 
 class ProductByCategoryAPIView(APIView):
-    permission_classes = [AllowAny]  # AllowAny هم می‌تونی بزاری اگه احراز هویت نمی‌خوای
-
     def get_subcategories(self, category):
         subcategories = Category.objects.filter(parent=category)
         ids = [category.id]

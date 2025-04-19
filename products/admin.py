@@ -1,11 +1,11 @@
 from django.utils.translation import gettext_lazy as _
-from django.contrib import admin
+from core.admin import *
 from .forms import DiscountAdminForm
 from .models import *
 
 
 @admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
+class CategoryAdmin(ManagerOnlyAdmin):
     list_display = ('name', 'parent', 'slug', 'is_sub_category', 'get_product_count')
     prepopulated_fields = {'slug': ('name',)}
     search_fields = ('name',)
@@ -26,7 +26,7 @@ class ImageInline(admin.TabularInline):
 
 
 @admin.register(Product)
-class ProductAdmin(admin.ModelAdmin):
+class ProductAdmin(ManagerOnlyAdmin):
     list_display = ('name', 'brand', 'stock', 'stock_remaining', 'price', 'category',
                    'get_discount', 'created_at', 'updated_at', 'is_deleted')
     search_fields = ('name', 'brand', 'category__name')
@@ -42,7 +42,7 @@ class ProductAdmin(admin.ModelAdmin):
 
 
 @admin.register(Discount)
-class DiscountAdmin(admin.ModelAdmin):
+class DiscountAdmin(ManagerOnlyAdmin):
     form = DiscountAdminForm
     list_display = ('product', 'discount', 'expires_at', 'is_valid', 'created_at', 'updated_at', 'is_deleted')
     list_filter = ('created_at', 'expires_at', 'is_deleted')
