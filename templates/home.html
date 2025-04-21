@@ -8,6 +8,7 @@
             <img src="../media/back.jpeg" alt="back" class="h-[400px] mx-auto">
         </div>
         <hr/>
+
         <!--  category   -->
         <div class="flex justify-center h-[400px] p-12">
             <div class="col-span-3 md:col-span-3 relative">
@@ -32,26 +33,30 @@
         </div>
     </div>
 </section>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script>
-    $(document).ready(function () {
-        $(".category-menuitem_set").hide();
-        $(".category-menuitem_set").first().show();
+  $(document).ready(function() {
+    // ۲. مخفی کردن همه دسته‌ها به جز اولی
+    $(".category-menuitem_set").hide().first().show();
 
-        $("#category-list .category-link").click(function (e) {
-            e.preventDefault();
-            var categoryId = $(this).data("category");
+    // ۳. کلیک روی لینک‌های دسته‌بندی
+    $("#category-list .category-link").click(function(e) {
+      e.preventDefault();
+      var categoryId = $(this).data("category");
 
-            $(".category-menuitem_set").hide();
-            if (categoryId === "all") {
-                $(".category-menuitem_set").show();
-            } else {
-                $("[data-category-id='" + categoryId + "']").show();
-            }
+      // ۴. مخفی کردن همه و نمایش مورد انتخاب‌شده
+      $(".category-menuitem_set").hide();
+      if (categoryId === "all") {
+        $(".category-menuitem_set").show();
+      } else {
+        $(".category-menuitem_set[data-category-id='" + categoryId + "']").show();
+      }
 
-            $("#category-list .category-link").removeClass("active");
-            $(this).addClass("active");
-        });
+      // ۵. تغییر استایل لینک فعال
+      $("#category-list .category-link").removeClass("active");
+      $(this).addClass("active");
     });
+  });
 </script>
 {% endblock main %}
 {% include 'footer.html' %}

@@ -11,6 +11,7 @@ urlpatterns = [
     path('sign_in/', TemplateView.as_view(template_name="sign_in.html"), name='sign_in'),
     path('sign_up/', TemplateView.as_view(template_name="sign_up.html"), name='sign_up'),
     path('profile/', TemplateView.as_view(template_name="profile.html"), name='profile'),
+    path('address/', TemplateView.as_view(template_name="address.html"), name='address'),
     path('panel_manager/', TemplateView.as_view(template_name="panel_manager.html"), name='panel_manager'),
     path('panel_supervisor/', TemplateView.as_view(template_name="panel_supervisor.html"), name='panel_supervisor'),
     path('panel_operator/', TemplateView.as_view(template_name="panel_operator.html"), name='panel_operator'),

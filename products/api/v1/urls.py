@@ -10,8 +10,5 @@ router.register(r'discount', DiscountModelViewSet),
 
 urlpatterns = [
     path('', include(router.urls)),
-    # path('ProductList/', ProductListView.as_view(), name='ProductList'),
-    path('ProductByCategory/', ProductByCategoryAPIView.as_view(), name='ProductByCategory'),
-    path('CategoryShowAPI/', CategoryShowAPIView.as_view(), name='CategoryShowAPI'),
-    path('ProductShowAPI/', ProductShowAPIView.as_view(), name='ProductShowAPI'),
+    path('CategoryProductsAPI/', CategoryProductsAPIView.as_view(), name='CategoryProductsAPI'),
 ]

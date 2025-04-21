@@ -125,15 +125,6 @@ class SignOutSerializer(serializers.ModelSerializer):
 # ====================================
 
 
-class AddressSerializer(serializers.ModelSerializer):
-    username = serializers.CharField(source='user.username', read_only=True)
-
-    class Meta:
-        model = Address
-        # fields = '__all__'
-        fields = ['id', 'user', 'username', 'province', 'city', 'street', 'zip_code']
-
-
 class CustomUserSerializer(serializers.ModelSerializer):
     address = serializers.SerializerMethodField()
 
@@ -168,25 +159,17 @@ class CustomUserSerializer(serializers.ModelSerializer):
 
 
 class ProfileSerializer(serializers.ModelSerializer):
-    address = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomUser
-        fields = ['username', 'tell', 'email', 'password', 'address']
+        fields = ['username', 'tell', 'email', 'password']
 
     extra_kwargs = {
         'password': {'write_only': True},
+        'user': {'read_only': True}
     }
 
-    def get_address(self, obj):
-        addresses = obj.addresses.all()
-        return [{
-            'id': address.id,
-            'province': address.province,
-            'city': address.city,
-            'street': address.street,
-            'zip_code': address.zip_code
-        } for address in addresses]
+
 
     def validate_tell(self, data):
         if data == "":
@@ -199,11 +182,44 @@ class ProfileSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("این شماره قبلاً ثبت شده.")
         return data
 
-    def coding_password(self, instance, validated_data):
+    def create(self, validated_data):
+        # منطق ایجاد کاربر جدید
+        password = validated_data.pop('password')
+        user = CustomUser(**validated_data)
+        user.set_password(password)  # رمزنگاری رمز عبور
+
+        if not user.is_active:
+            raise serializers.ValidationError("User account is disabled.")
+
+        user.save()
+        return user
+
+    def update(self, instance, validated_data):
+        # منطق به‌روزرسانی کاربر موجود
         password = validated_data.pop('password', None)
+
+        # به‌روزرسانی فیلدها
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+
+        # اگر رمز عبور تغییر کرده باشد
         if password:
-            instance.set_password(password)  # رمزگذاری می‌کنه
+            instance.set_password(password)
+
+        if not instance.is_active:
+            raise serializers.ValidationError("User account is disabled.")
+
         instance.save()
         return instance
+
+
+class AddressSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True)
+
+    class Meta:
+        model = Address
+        # fields = '__all__'
+        fields = ['id', 'user', 'username', 'province', 'city', 'street', 'zip_code']
+        extra_kwargs = {
+            'user': {'read_only': True}
+        }

@@ -1,10 +1,280 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Title</title>
-</head>
-<body>
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
 
-</body>
-</html>
+<section>
+    <div class="flex-grow container mx-auto p-12">
+        <!-- عنوان ثابت -->
+        <div class="fixed left-0 right-0 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+            <p class="flex justify-center items-center text-pink-500 text-xl font-bold">
+                {% trans "Profile" %}
+            </p>
+        </div>
+
+        <!-- فاصله برای هدر ثابت -->
+        <div class="h-[65px]"></div>
+
+        <!-- بخش پروفایل -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <div id="profile-data" class="space-y-4">
+                <h2 class="text-xl font-bold text-gray-800">{% trans "Profile Information" %}</h2>
+
+                <form id="profile-form" class="space-y-4">
+                    <!-- فیلدهای فرم -->
+                    <div>
+                        <label for="username" class="block text-sm font-medium text-gray-700">{% trans "Username" %}</label>
+                        <input type="text" id="username" name="username" readonly
+                               class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 bg-gray-100 focus:outline-none focus:ring-pink-500 focus:border-pink-500">
+                    </div>
+
+                    <div>
+                        <label for="email" class="block text-sm font-medium text-gray-700">{% trans "Email" %}</label>
+                        <input type="email" id="email" name="email"
+                               class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-pink-500 focus:border-pink-500">
+                    </div>
+
+                    <div>
+                        <label for="tell" class="block text-sm font-medium text-gray-700">{% trans "Phone Number" %}</label>
+                        <input type="tel" id="tell" name="tell"
+                               class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-pink-500 focus:border-pink-500">
+                        <p id="tell-error" class="mt-1 text-sm text-red-600 hidden"></p>
+                    </div>
+
+                    <div>
+                        <label for="password" class="block text-sm font-medium text-gray-700">{% trans "New Password" %}</label>
+                        <input type="password" id="password" name="password"
+                               class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-pink-500 focus:border-pink-500"
+                               placeholder="{% trans 'Leave blank to keep current password' %}">
+                    </div>
+
+                    <div class="flex justify-center">
+                        <button type="submit"
+                                class="bg-pink-500 text-white py-2 px-4 rounded-md hover:bg-pink-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pink-500">
+                            {% trans "Update Profile" %}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const profileForm = document.getElementById('profile-form');
+        const tellError = document.getElementById('tell-error');
+        const apiUrl = 'http://127.0.0.1:8000/accounts_api/ProfileAPI/';
+
+        // توابع احراز هویت
+        function getAuthToken() {
+            return localStorage.getItem('access_token');
+        }
+
+        async function refreshToken() {
+            try {
+                const refreshToken = localStorage.getItem('refresh_token');
+                if (!refreshToken) {
+                    return null;
+                }
+
+                const response = await fetch('/api/token/refresh/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ refresh: refreshToken })
+                });
+
+                if (!response.ok) {
+                    return null;
+                }
+
+                const data = await response.json();
+                localStorage.setItem('access_token', data.access);
+                return data.access;
+            } catch (error) {
+                console.error('Token refresh failed:', error);
+                return null;
+            }
+        }
+
+        async function makeAuthenticatedRequest(url, options = {}) {
+            let token = getAuthToken();
+            if (!token) {
+                return { ok: false, status: 401 };
+            }
+
+            options.headers = options.headers || {};
+            options.headers['Authorization'] = `Bearer ${token}`;
+
+            let response = await fetch(url, options);
+
+            if (response.status === 401) {
+                const newToken = await refreshToken();
+                if (newToken) {
+                    options.headers['Authorization'] = `Bearer ${newToken}`;
+                    response = await fetch(url, options);
+                } else {
+                    return { ok: false, status: 401 };
+                }
+            }
+
+            return response;
+        }
+
+        // بارگذاری اطلاعات پروفایل
+        async function loadProfile() {
+            try {
+                const response = await makeAuthenticatedRequest(apiUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    }
+                });
+
+                if (!response.ok) {
+                    if (response.status === 401) {
+                        const result = await Swal.fire({
+                            title: '{% trans "Session Expired" %}',
+                            text: '{% trans "Your session has expired. Do you want to login again?" %}',
+                            icon: 'warning',
+                            showCancelButton: true,
+                            confirmButtonText: '{% trans "Login" %}',
+                            cancelButtonText: '{% trans "Continue as guest" %}'
+                        });
+
+                        if (result.isConfirmed) {
+                            window.location.href = '/sign_in/';
+                        }
+                        return;
+                    }
+                    throw new Error('{% trans "Failed to load profile data" %}');
+                }
+
+                const data = await response.json();
+                document.getElementById('username').value = data.username || '';
+                document.getElementById('email').value = data.email || '';
+                document.getElementById('tell').value = data.tell || '';
+
+            } catch (error) {
+                console.error('Error loading profile:', error);
+                Swal.fire({
+                    title: '{% trans "Error" %}',
+                    text: error.message,
+                    icon: 'error',
+                    confirmButtonText: 'OK'
+                });
+            }
+        }
+
+        // ارسال فرم
+        profileForm.addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            try {
+                const formData = {
+                    email: document.getElementById('email').value.trim(),
+                    tell: document.getElementById('tell').value.trim(),
+                    password: document.getElementById('password').value.trim() || undefined
+                };
+
+                // اعتبارسنجی اولیه
+                if (!formData.email) {
+                    await Swal.fire({
+                        title: '{% trans "Validation Error" %}',
+                        text: '{% trans "Email is required" %}',
+                        icon: 'error',
+                        confirmButtonText: 'OK'
+                    });
+                    return;
+                }
+
+                // نمایش تاییدیه
+                const { isConfirmed } = await Swal.fire({
+                    title: '{% trans "Confirm Changes" %}',
+                    html: `
+                        <div class="text-left space-y-2">
+                            <p><strong>{% trans "Email" %}:</strong> ${formData.email}</p>
+                            ${formData.tell ? `<p><strong>{% trans "Phone" %}:</strong> ${formData.tell}</p>` : ''}
+                            ${formData.password ? `<p><strong>{% trans "Password" %}:</strong> ••••••••</p>` : ''}
+                        </div>
+                        <p class="mt-4 text-sm text-gray-600">{% trans "Are you sure you want to update your profile?" %}</p>
+                    `,
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: '{% trans "Update" %}',
+                    cancelButtonText: '{% trans "Cancel" %}',
+                    reverseButtons: true
+                });
+
+                if (!isConfirmed) return;
+
+
+                const response = await makeAuthenticatedRequest(apiUrl, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken'),
+                    },
+                    body: JSON.stringify(formData)
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    if (data.tell) {
+                        tellError.textContent = data.tell[0];
+                        tellError.classList.remove('hidden');
+                    }
+                    throw new Error(data.detail || data.message || '{% trans "Failed to update profile" %}');
+                }
+
+                // نمایش پیام موفقیت
+                await Swal.fire({
+                    title: '{% trans "Success" %}',
+                    text: data.message || '{% trans "Profile updated successfully" %}',
+                    icon: 'success',
+                    confirmButtonText: 'OK'
+                });
+
+                // ریست فیلد پسورد
+                document.getElementById('password').value = '';
+
+                // ذخیره توکن جدید اگر وجود دارد
+                if (data.access) {
+                    localStorage.setItem('access_token', data.access);
+                }
+
+            } catch (error) {
+                console.error('Error:', error);
+                await Swal.fire({
+                    title: '{% trans "Error" %}',
+                    text: error.message,
+                    icon: 'error',
+                    confirmButtonText: 'OK'
+                });
+            }
+        });
+
+        // تابع دریافت کوکی CSRF
+        function getCookie(name) {
+            const value = `; ${document.cookie}`;
+            const parts = value.split(`; ${name}=`);
+            if (parts.length === 2) return parts.pop().split(';').shift();
+        }
+
+        // تابع خروج
+        function SignOut() {
+            localStorage.removeItem('access_token');
+            localStorage.removeItem('refresh_token');
+            window.location.href = '/sign_in/';
+        }
+
+        // بارگذاری اولیه پروفایل
+        loadProfile();
+    });
+</script>
+
+{% endblock main %}
+{% include 'footer.html' %}

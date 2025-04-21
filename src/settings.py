@@ -24,6 +24,7 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
+    'jazzmin',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -131,7 +132,7 @@ LOCALE_PATHS = [os.path.join(BASE_DIR, 'locale'), ]
 # python manage.py compilemessages
 
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Tehran'
 
 USE_I18N = True
 
@@ -174,9 +175,6 @@ REST_FRAMEWORK = {
 
     ],
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        # 'rest_framework.authentication.BasicAuthentication',
-        # 'rest_framework.authentication.SessionAuthentication',
-        # 'rest_framework.authentication.TokenAuthentication',
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
 }
@@ -213,7 +211,8 @@ CACHES = {
 #     cache.set("otp", "1234", timeout=120)
 #     print(cache.get("otp"))
 
-# in redis-cli:
+# in terminal:
+#     redis-cli
 #     ping-pong
 #     get :1:otp
 
@@ -226,6 +225,7 @@ CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 
+# in terminal:
 # celery -A src worker -l info     تسک های @shared_task دار
 # celery -A src beat -l info       تسک های time دار
 # celery -A src worker -B -l info      اجرای همزمان worker و beat

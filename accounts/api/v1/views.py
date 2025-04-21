@@ -86,8 +86,8 @@ class SignInOtpAPIView(APIView):
 
 
 class SignOutAPIView(APIView):
-    serializer_class = SignOutSerializer
     permission_classes = [IsAuthenticated]
+    serializer_class = SignOutSerializer
 
     def post(self, request, *args, **kwargs):
         logout(request)
@@ -97,16 +97,16 @@ class SignOutAPIView(APIView):
 # ====================================
 
 
-class AddressModelViewSet(viewsets.ModelViewSet):
-    model = Address
-    queryset = model.objects.all()
-    serializer_class = AddressSerializer
-
-
 class CustomUserModelViewSet(viewsets.ModelViewSet):
     model = CustomUser
     queryset = model.objects.all()
     serializer_class = CustomUserSerializer
+
+
+class AddressModelViewSet(viewsets.ModelViewSet):
+    model = Address
+    queryset = model.objects.all()
+    serializer_class = AddressSerializer
 
 
 class ProfileAPIView(APIView):
@@ -124,6 +124,51 @@ class ProfileAPIView(APIView):
         user = request.user.id
         model_obj = get_object_or_404(self.model, id=user)
         serializer = self.serializer_class(model_obj, data=request.data, partial=True, context={'request': request})
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response({'message': 'updated successfully'}, status=status.HTTP_200_OK)
+        if serializer.is_valid():
+            serializer.save()
+            return Response({'message': 'updated successfully'}, status=status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AddressAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+    model = Address
+    serializer_class = AddressSerializer
+
+    def get(self, request):
+        model_obj = self.model.objects.filter(user=request.user)
+        if not model_obj.exists():
+            return Response(
+                {"detail": "No addresses found for this user."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        serializer = self.serializer_class(model_obj, many=True, context={'request': request})
+        print(serializer.data)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data)
+        if serializer.is_valid():
+            serializer.save(user=request.user)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request):
+        address_id = request.data.get('id')
+        if not address_id:
+            return Response({"detail": "Address ID is required."}, status=status.HTTP_400_BAD_REQUEST)
+        model_obj = get_object_or_404(self.model, id=address_id, user=request.user)
+        serializer = self.serializer_class(model_obj, data=request.data, partial=True, context={'request': request})
+        if serializer.is_valid():
+            serializer.save()
+            return Response({'message': 'Updated successfully', 'data': serializer.data}, status=status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request):
+        address_id = request.data.get('id')
+        if not address_id:
+            return Response( {"detail": "Address ID is required."}, status=status.HTTP_400_BAD_REQUEST)
+        address = get_object_or_404(self.model, id=address_id, user=request.user)
+        address.delete()
+        return Response(
+            {"detail": "Address deleted successfully."}, status=status.HTTP_200_OK)

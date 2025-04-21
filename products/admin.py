@@ -19,10 +19,39 @@ class CategoryAdmin(ManagerOnlyAdmin):
 class ImageInline(admin.TabularInline):
     model = Image
     extra = 1
+
     def get_max_num(self, request, obj=None, **kwargs):
         if obj and obj.image_set.count() >= 5:
             return 0
         return 5
+
+    def has_view_permission(self, request, obj=None):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser or getattr(request.user, 'role', None) == CustomUser.Roles.SUPERVISOR:
+            return True
+        return getattr(request.user, 'role', None) == CustomUser.Roles.MANAGER
+
+    def has_add_permission(self, request, obj=None):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser:
+            return True
+        return getattr(request.user, 'role', None) == CustomUser.Roles.MANAGER
+
+    def has_change_permission(self, request, obj=None):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser:
+            return True
+        return getattr(request.user, 'role', None) == CustomUser.Roles.MANAGER
+
+    def has_delete_permission(self, request, obj=None):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser:
+            return True
+        return getattr(request.user, 'role', None) == CustomUser.Roles.MANAGER
 
 
 @admin.register(Product)
