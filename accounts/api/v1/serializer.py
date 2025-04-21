@@ -165,8 +165,9 @@ class ProfileSerializer(serializers.ModelSerializer):
         fields = ['username', 'tell', 'email', 'password']
 
     extra_kwargs = {
-        'password': {'write_only': True},
-        'user': {'read_only': True}
+        'password': {'write_only': True, 'required': False},
+        'username': {'read_only': True},
+        'email': {'required': False}
     }
 
 
@@ -182,21 +183,18 @@ class ProfileSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("این شماره قبلاً ثبت شده.")
         return data
 
-    def create(self, validated_data):
-        # منطق ایجاد کاربر جدید
-        password = validated_data.pop('password')
-        user = CustomUser(**validated_data)
-        user.set_password(password)  # رمزنگاری رمز عبور
-
-        if not user.is_active:
-            raise serializers.ValidationError("User account is disabled.")
-
-        user.save()
-        return user
+    def validate_email(self, value):
+        if value:
+            qs = CustomUser.objects.filter(email=value)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError("این ایمیل قبلاً ثبت شده.")
+        return value
 
     def update(self, instance, validated_data):
-        # منطق به‌روزرسانی کاربر موجود
         password = validated_data.pop('password', None)
+        password_changed = False
 
         # به‌روزرسانی فیلدها
         for attr, value in validated_data.items():
@@ -205,11 +203,12 @@ class ProfileSerializer(serializers.ModelSerializer):
         # اگر رمز عبور تغییر کرده باشد
         if password:
             instance.set_password(password)
-
-        if not instance.is_active:
-            raise serializers.ValidationError("User account is disabled.")
+            password_changed = True
 
         instance.save()
+
+        # برای اطلاع ویو که پسورد تغییر کرده
+        instance._password_changed = password_changed
         return instance
 
 

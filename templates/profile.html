@@ -107,20 +107,32 @@
 
             options.headers = options.headers || {};
             options.headers['Authorization'] = `Bearer ${token}`;
+            options.headers['Accept'] = 'application/json';
 
-            let response = await fetch(url, options);
+            try {
+                let response = await fetch(url, options);
 
-            if (response.status === 401) {
-                const newToken = await refreshToken();
-                if (newToken) {
-                    options.headers['Authorization'] = `Bearer ${newToken}`;
-                    response = await fetch(url, options);
-                } else {
-                    return { ok: false, status: 401 };
+                const contentType = response.headers.get('content-type');
+                if (!contentType || !contentType.includes('application/json')) {
+                    const text = await response.text();
+                    throw new Error(`پاسخ غیرمنتظره از سرور: ${text.substring(0, 100)}...`);
                 }
-            }
 
-            return response;
+                if (response.status === 401) {
+                    const newToken = await refreshToken();
+                    if (newToken) {
+                        options.headers['Authorization'] = `Bearer ${newToken}`;
+                        response = await fetch(url, options);
+                    } else {
+                        return { ok: false, status: 401 };
+                    }
+                }
+
+                return response;
+            } catch (error) {
+                console.error('Request failed:', error);
+                throw error;
+            }
         }
 
         // بارگذاری اطلاعات پروفایل
@@ -168,6 +180,36 @@
             }
         }
 
+        // نمونه توابع برای مدیریت هدر (باید با کد واقعی شما جایگزین شود)
+        async function fetchUserData() {
+            try {
+                const response = await makeAuthenticatedRequest(apiUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    }
+                });
+                if (!response.ok) {
+                    throw new Error('Failed to fetch user data');
+                }
+                const userData = await response.json();
+                updateHeader(userData);
+            } catch (error) {
+                console.error('Error fetching user data:', error);
+            }
+        }
+
+        function updateHeader(userData) {
+            if (!userData) {
+                console.error('No user data provided');
+                return;
+            }
+            const headerElement = document.getElementById('header-user');
+            if (headerElement) {
+                headerElement.textContent = userData.username || 'Guest';
+            }
+        }
+
         // ارسال فرم
         profileForm.addEventListener('submit', async function(e) {
             e.preventDefault();
@@ -210,7 +252,6 @@
 
                 if (!isConfirmed) return;
 
-
                 const response = await makeAuthenticatedRequest(apiUrl, {
                     method: 'PATCH',
                     headers: {
@@ -220,14 +261,23 @@
                     body: JSON.stringify(formData)
                 });
 
-                const data = await response.json();
+                console.log('Response status:', response.status);
+                const responseData = await response.text();
+                console.log('Response data:', responseData);
+
+                let data;
+                try {
+                    data = JSON.parse(responseData);
+                } catch (error) {
+                    throw new Error(`پاسخ غیرمنتظره از سرور: ${responseData.substring(0, 100)}...`);
+                }
 
                 if (!response.ok) {
-                    if (data.tell) {
-                        tellError.textContent = data.tell[0];
-                        tellError.classList.remove('hidden');
-                    }
-                    throw new Error(data.detail || data.message || '{% trans "Failed to update profile" %}');
+                    throw new Error(
+                        data.detail ||
+                        data.message ||
+                        `خطای سرور با وضعیت ${response.status}`
+                    );
                 }
 
                 // نمایش پیام موفقیت
@@ -238,22 +288,83 @@
                     confirmButtonText: 'OK'
                 });
 
+                // ذخیره توکن‌های جدید اگر وجود دارند
+                if (data.access_token || data.access) {
+                    localStorage.setItem('access_token', data.access_token || data.access);
+                    if (data.refresh_token) {
+                        localStorage.setItem('refresh_token', data.refresh_token);
+                    }
+                }
+
                 // ریست فیلد پسورد
                 document.getElementById('password').value = '';
 
-                // ذخیره توکن جدید اگر وجود دارد
-                if (data.access) {
-                    localStorage.setItem('access_token', data.access);
-                }
+                // به‌روزرسانی هدر پس از تغییر پروفایل
+                fetchUserData();
 
             } catch (error) {
                 console.error('Error:', error);
-                await Swal.fire({
-                    title: '{% trans "Error" %}',
-                    text: error.message,
-                    icon: 'error',
-                    confirmButtonText: 'OK'
-                });
+                if (error.message.includes('401')) {
+                    const newToken = await refreshToken();
+                    if (newToken) {
+                        // تلاش مجدد برای درخواست با توکن جدید
+                        const retryResponse = await makeAuthenticatedRequest(apiUrl, {
+                            method: 'PATCH',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${newToken}`,
+                                'X-CSRFToken': getCookie('csrftoken'),
+                            },
+                            body: JSON.stringify(formData)
+                        });
+
+                        const retryResponseData = await retryResponse.text();
+                        let retryData;
+                        try {
+                            retryData = JSON.parse(retryResponseData);
+                        } catch (err) {
+                            throw new Error(`پاسخ غیرمنتظره از سرور: ${retryResponseData.substring(0, 100)}...`);
+                        }
+
+                        if (retryResponse.ok) {
+                            await Swal.fire({
+                                title: '{% trans "Success" %}',
+                                text: retryData.message || '{% trans "Profile updated successfully" %}',
+                                icon: 'success',
+                                confirmButtonText: 'OK'
+                            });
+
+                            // ذخیره توکن‌های جدید
+                            if (retryData.access_token || retryData.access) {
+                                localStorage.setItem('access_token', retryData.access_token || retryData.access);
+                                if (retryData.refresh_token) {
+                                    localStorage.setItem('refresh_token', retryData.refresh_token);
+                                }
+                            }
+
+                            document.getElementById('password').value = '';
+                            fetchUserData();
+                            return;
+                        } else {
+                            throw new Error(
+                                retryData.detail ||
+                                retryData.message ||
+                                `خطای سرور با وضعیت ${retryResponse.status}`
+                            );
+                        }
+                    }
+                    // اگر تلاش مجدد ناموفق بود، خروج انجام شود
+                    SignOut();
+                } else {
+                    await Swal.fire({
+                        title: '{% trans "Error" %}',
+                        text: error.message.includes('پاسخ غیرمنتظره') ?
+                            'خطا در ارتباط با سرور. لطفاً صفحه را رفرش کنید.' :
+                            error.message,
+                        icon: 'error',
+                        confirmButtonText: 'OK'
+                    });
+                }
             }
         });
 
@@ -271,8 +382,9 @@
             window.location.href = '/sign_in/';
         }
 
-        // بارگذاری اولیه پروفایل
+        // بارگذاری اولیه پروفایل و هدر
         loadProfile();
+        fetchUserData();
     });
 </script>
 

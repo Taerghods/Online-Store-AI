@@ -18,15 +18,42 @@ class VerifyOtpAPIView(APIView):
         otp = request.data.get("otp")
 
         if not email or not otp:
-            return Response({"message": "ایمیل و کد OTP اجباری هستند."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"message": "ایمیل و کد OTP اجباری هستند."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
+        # بررسی صحت OTP
         if verify_otp(email, otp):
-            user = CustomUser.objects.filter(email=email).first()
-            if user:
-                user.is_verified = True
-                user.save()
-            return Response({"message": "OTP تایید شد."}, status=status.HTTP_200_OK)
-        return Response({"message": "کد OTP نامعتبر است."}, status=status.HTTP_400_BAD_REQUEST)
+            # دریافت اطلاعات کاربر از کش
+            user_data = cache.get(f'signup_data_{email}')
+
+            if not user_data:
+                return Response(
+                    {"message": "زمان تأیید OTP به پایان رسیده است. لطفاً مجدداً ثبت‌نام کنید."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # حالا کاربر را در دیتابیس ذخیره می‌کنیم
+            serializer = SignUpSerializer(data=user_data)
+            if serializer.is_valid():
+                user = serializer.save(is_active=True, is_verified=True)
+
+                # پاک کردن اطلاعات موقت از کش
+                cache.delete(f'signup_data_{email}')
+                cache.delete(f'otp_{email}')
+
+                return Response(
+                    {"message": "حساب کاربری با موفقیت ایجاد شد."},
+                    status=status.HTTP_201_CREATED
+                )
+
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {"message": "کد OTP نامعتبر است."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
 
 
 class SignUpAPIView(GenericAPIView):
@@ -36,9 +63,15 @@ class SignUpAPIView(GenericAPIView):
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
         if serializer.is_valid():
-            user = serializer.save()
-            generate_otp(user.email)
-            return Response({"message": "Registered successfully"}, status=status.HTTP_201_CREATED)
+
+            # ذخیره موقت اطلاعات کاربر در کش به جای دیتابیس
+            user_data = serializer.validated_data
+            email = user_data['email']
+            otp = generate_otp(email)
+
+            # ذخیره اطلاعات کاربر در کش به مدت محدود (مثلاً 10 دقیقه)
+            cache.set(f'signup_data_{email}', user_data, timeout=600)
+            return Response({"message": "لطفاً کد OTP ارسال شده به ایمیل خود را وارد کنید.", "email": email}, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -117,7 +150,6 @@ class ProfileAPIView(APIView):
     def get(self, request):
         model_obj = get_object_or_404(self.model, id=request.user.id)
         serializer = self.serializer_class(model_obj, context={'request': request})
-        print(serializer.data)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def patch(self, request):
@@ -126,8 +158,8 @@ class ProfileAPIView(APIView):
         serializer = self.serializer_class(model_obj, data=request.data, partial=True, context={'request': request})
         if serializer.is_valid():
             serializer.save()
-            return Response({'message': 'updated successfully'}, status=status.HTTP_200_OK)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'message': 'updated successfully', 'data': serializer.data}, status=status.HTTP_200_OK)
+        return Response({'message': 'خطا در به‌روزرسانی اطلاعات', 'errors': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class AddressAPIView(APIView):
