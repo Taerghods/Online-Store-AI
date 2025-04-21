@@ -175,7 +175,6 @@ class AddressAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
         serializer = self.serializer_class(model_obj, many=True, context={'request': request})
-        print(serializer.data)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request):

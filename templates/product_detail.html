@@ -1,0 +1,172 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+
+<section>
+    <div class="flex-grow container mx-auto p-12 ">
+        <!-- عنوان غیر فیکس -->
+        <div class="fixed left-0 right-0 top-16 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+            <p class="flex justify-center items-center text-pink-500 text-xl font-bold" id="product-title">در حال بارگذاری...</p>
+        </div>
+
+        <!-- فاصله‌دهنده به اندازه هدر -->
+        <div class="h-[70px]"></div>
+
+        <div id="product" class="bg-white rounded-lg shadow-md p-6">
+            <div id="loading" class="text-center">در حال بارگذاری...</div>
+        </div>
+    </div>
+</section>
+
+<script>
+    document.addEventListener('DOMContentLoaded', async () => {
+        // تقسیم URL به بخش‌ها
+        let pathParts = window.location.pathname.split('/').filter(Boolean);
+        // استخراج شناسه محصول از انتهای URL
+        let productId = pathParts.length >= 2 ? pathParts[pathParts.length - 1] : null;
+
+        // بررسی صحت شناسه محصول
+        if (!productId || isNaN(productId)) {
+            document.getElementById('loading').innerText = 'شناسه محصول نامعتبر است.';
+            document.getElementById('product-title').innerText = 'شناسه نامعتبر';
+            return;
+        }
+
+        try {
+            // ارسال درخواست به API برای دریافت اطلاعات محصول
+            const response = await fetch(`http://127.0.0.1:8000/products_api/product/${productId}/`, {
+                headers: {
+                    'Content-Type': 'application/json',
+                }
+            });
+
+            if (!response.ok) {
+                throw new Error("خطا در دریافت محصول");
+            }
+
+            const data = await response.json();
+            const product = document.getElementById('product');
+            const loading = document.getElementById('loading');
+            const title = document.getElementById('product-title');
+
+            // مخفی کردن متن بارگذاری
+            loading.style.display = 'none';
+            // نمایش نام محصول
+            title.innerText = data.name;
+
+            // ایجاد گالری تصاویر با قابلیت پیمایش
+            let imagesHtml = '';
+            if (data.product_images && data.product_images.length > 0) {
+                // تصویر اصلی با فلش‌های پیمایش
+                imagesHtml += `
+                    <div class="relative mb-4">
+                        <img id="main-image" src="${data.product_images[0]}" alt="${data.name}"
+                             class="w-full max-h-96 object-contain rounded-lg shadow-md cursor-pointer">
+
+                        <!-- فلش چپ -->
+                        ${data.product_images.length > 1 ? `
+                            <button id="prev-btn" class="absolute left-2 top-1/2 -translate-y-1/2 bg-black/50 text-white rounded-full w-10 h-10 flex items-center justify-center hover:bg-black/70 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                                </svg>
+                            </button>
+                        ` : ''}
+
+                        <!-- فلش راست -->
+                        ${data.product_images.length > 1 ? `
+                            <button id="next-btn" class="absolute right-2 top-1/2 -translate-y-1/2 bg-black/50 text-white rounded-full w-10 h-10 flex items-center justify-center hover:bg-black/70 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                                </svg>
+                            </button>
+                        ` : ''}
+
+                        <!-- شماره تصویر -->
+                        ${data.product_images.length > 1 ? `
+                            <div class="absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/50 text-white px-3 py-1 rounded-full text-sm">
+                                <span id="current-index">1</span> / ${data.product_images.length}
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+
+                // تصاویر کوچک (thumbnail)
+                if (data.product_images.length > 1) {
+                    imagesHtml += `
+                        <div class="flex flex-wrap gap-2 mb-6 justify-center">
+                            ${data.product_images.map((img, index) => `
+                                <img src="${img}" alt="${data.name} - تصویر ${index + 1}"
+                                     class="w-16 h-16 object-cover rounded border-2 ${index === 0 ? 'border-blue-500' : 'border-transparent'} hover:border-blue-300 cursor-pointer transition-all"
+                                     onclick="changeImage(${index})">
+                            `).join('')}
+                        </div>
+                    `;
+                }
+            }
+
+            // نمایش اطلاعات محصول
+            product.innerHTML = `
+                <div class="mb-8">
+                    ${imagesHtml}
+                </div>
+                <div class="product-info">
+                   <h1 class="text-2xl font-bold mb-2">${data.name}</h1>
+                    <div class="flex justify-between items-center mb-4">
+                        <span class="text-xl text-green-600 font-bold">${data.price} تومان</span>
+                        ${data.discount ? `<span class="bg-red-100 text-red-700 px-2 py-1 rounded">تخفیف: ${data.discount}</span>` : ""}
+                    </div>
+                    <p class="text-sm text-gray-500">برند: ${data.brand || "ناشناس"}</p>
+                    <p class="text-sm text-yellow-500 mt-2">امتیاز: ★ ${data.rating || 0} (${data.comments} نظر)</p>
+                    <a href="/" class="block mt-6 text-center bg-blue-600 text-white py-2 rounded hover:bg-blue-700 transition">
+                        بازگشت به فروشگاه
+                    </a>
+                </div>
+            `;
+
+            // اضافه کردن قابلیت پیمایش با فلش‌ها
+            if (data.product_images && data.product_images.length > 1) {
+                let currentIndex = 0;
+                const mainImage = document.getElementById('main-image');
+                const currentIndexSpan = document.getElementById('current-index');
+                const thumbnails = document.querySelectorAll('.flex-wrap img');
+
+                // تابع تغییر تصویر
+                const changeImage = (index) => {
+                    currentIndex = index;
+                    mainImage.src = data.product_images[currentIndex];
+                    currentIndexSpan.textContent = currentIndex + 1;
+
+                    // آپدیت هایلایت thumbnailها
+                    thumbnails.forEach((thumb, i) => {
+                        thumb.classList.toggle('border-blue-500', i === currentIndex);
+                        thumb.classList.toggle('border-transparent', i !== currentIndex);
+                    });
+                };
+
+                // رویداد کلیک فلش چپ
+                document.getElementById('prev-btn').addEventListener('click', () => {
+                    currentIndex = (currentIndex - 1 + data.product_images.length) % data.product_images.length;
+                    changeImage(currentIndex);
+                });
+
+                // رویداد کلیک فلش راست
+                document.getElementById('next-btn').addEventListener('click', () => {
+                    currentIndex = (currentIndex + 1) % data.product_images.length;
+                    changeImage(currentIndex);
+                });
+
+                // تابع را در scope全局 قرار دهید
+                window.changeImage = changeImage;
+            }
+
+        } catch (err) {
+            document.getElementById('loading').innerText = 'محصول یافت نشد یا مشکلی در بارگذاری پیش آمد.';
+            document.getElementById('product-title').innerText = 'خطا در بارگذاری';
+            console.error(err);
+        }
+    });
+</script>
+
+{% endblock main %}
+{% include 'footer.html' %}

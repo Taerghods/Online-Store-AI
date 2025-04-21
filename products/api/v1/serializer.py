@@ -70,7 +70,7 @@ class ProductSerializer(serializers.ModelSerializer):
     comments = serializers.IntegerField(source='comment_set.count', read_only=True)
     rating = serializers.IntegerField(source='comment_set.rating', read_only=True)
     product_comments = serializers.SerializerMethodField()
-    category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all())
+    category = serializers.CharField(source='category.name', read_only=True)
 
     class Meta:
         model = Product
@@ -151,26 +151,3 @@ class ProductSerializer(serializers.ModelSerializer):
 
 
 # ------------------------------------------------
-
-
-class CategoryWithProductsSerializer(serializers.ModelSerializer):
-    class CategoryWithProductsSerializer(serializers.ModelSerializer):
-        product_count = serializers.SerializerMethodField()
-        subcategories = serializers.SerializerMethodField()
-        products = serializers.SerializerMethodField()
-
-        class Meta:
-            model = Category
-            fields = ['id', 'name', 'slug', 'parent', 'is_sub_category', 'product_count', 'subcategories', 'products']
-
-        def get_product_count(self, obj):
-            return obj.get_product_count()
-
-        def get_subcategories(self, obj):
-            subcategories = obj.category_set.all()
-            return CategorySerializer(subcategories, many=True).data
-
-        def get_products(self, obj):
-            # فقط محصولات غیرحذف‌شده رو بگیر
-            products = Product.objects.filter(category=obj, is_deleted=False)
-            return ProductSerializer(products, many=True, context=self.context).data

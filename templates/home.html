@@ -4,59 +4,147 @@
 {% block main %}
 <section class="flex flex-col">
     <div class="flex-grow container mx-auto p-12 mb-14">
-        <div classs="flex justify-center">
+        <div class="flex justify-center">
             <img src="../media/back.jpeg" alt="back" class="h-[400px] mx-auto">
         </div>
         <hr/>
 
-        <!--  category   -->
-        <div class="flex justify-center h-[400px] p-12">
-            <div class="col-span-3 md:col-span-3 relative">
-                <nav class="w-60 pt-2 text-center uppercase text-white relative z-10">
-                    <ul id="category-list" class="space-y-2">
-                        <li>
-                            <a href="#" class="category-link active block px-4 py-4 text-[#F98ACF] transition-all duration-300 hover:text-[#c79c60]" data-category="all">
-                                {% trans "All Products" %}
-                            </a>
-                        </li>
-                        {% for category in categories %}
+        <!-- بخش دسته‌بندی‌ها و محصولات -->
+        <div class="flex flex-col md:flex-row p-12 gap-8">
+            <!-- سایدبار دسته‌بندی‌ها -->
+            <div class="w-full md:w-1/4 bg-gray-50 p-4 rounded-lg shadow" id="category-list">
+                <h2 class="text-xl font-bold mb-4 text-right">دسته‌بندی‌ها</h2>
+                <ul class="space-y-2 text-right">
+                    <li>
+                        <a href="#" class="category-link block p-2 rounded hover:bg-gray-200 active bg-blue-100 text-blue-800"
+                           data-category="all" onclick="loadProducts('all')">
+                            همه محصولات
+                        </a>
+                    </li>
+                    {% for category in categories %}
+                    <li>
+                        <a href="#" class="category-link block p-2 rounded hover:bg-gray-200"
+                           data-category="{{ category.id }}" onclick="loadProducts({{ category.id }})">
+                            {{ category.name }}
+                        </a>
+                        {% if category.children.all %}
+                        <ul class="mr-4 mt-2 space-y-1">
+                            {% for child in category.children.all %}
                             <li>
-                                <a href="#" class="category-link block px-4 py-4 text-[#F98ACF] transition-all duration-300 hover:text-[#c79c60]" data-category="{{ category.id }}">
-                                    {{ category.name }}
+                                <a href="#" class="category-link block p-2 rounded hover:bg-gray-200"
+                                   data-category="{{ child.id }}" onclick="loadProducts({{ child.id }})">
+                                    - {{ child.name }}
                                 </a>
                             </li>
-                        {% endfor %}
-                    </ul>
-                </nav>
-                <img src="media/vertical-menu-bg.png" alt="Menu bg" class="absolute top-0 left-0">
+                            {% endfor %}
+                        </ul>
+                        {% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+
+            <!-- بخش نمایش محصولات -->
+            <div class="w-full md:w-3/4">
+                <div id="products-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <!-- محصولات اینجا با JavaScript لود می‌شوند -->
+                </div>
+                <div id="loading-spinner" class="hidden text-center py-8">
+                    <div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500"></div>
+                    <p class="mt-2 text-gray-600">در حال بارگذاری محصولات...</p>
+                </div>
+                <div id="no-products" class="hidden text-center py-8">
+                    <p class="text-gray-500">محصولی یافت نشد.</p>
+                </div>
             </div>
         </div>
     </div>
 </section>
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
 <script>
-  $(document).ready(function() {
-    // ۲. مخفی کردن همه دسته‌ها به جز اولی
-    $(".category-menuitem_set").hide().first().show();
+// تابع برای بارگذاری محصولات
+async function loadProducts(categoryId) {
+    // نمایش اسپینر بارگذاری
+    document.getElementById('loading-spinner').classList.remove('hidden');
+    document.getElementById('no-products').classList.add('hidden');
 
-    // ۳. کلیک روی لینک‌های دسته‌بندی
-    $("#category-list .category-link").click(function(e) {
-      e.preventDefault();
-      var categoryId = $(this).data("category");
+    // آدرس API
+    let apiUrl;
+    if (categoryId === 'all') {
+        apiUrl = 'http://127.0.0.1:8000/products_api/product/';
+    } else {
+        apiUrl = `http://127.0.0.1:8000/products_api/products_category/${categoryId}/`;
+    }
 
-      // ۴. مخفی کردن همه و نمایش مورد انتخاب‌شده
-      $(".category-menuitem_set").hide();
-      if (categoryId === "all") {
-        $(".category-menuitem_set").show();
-      } else {
-        $(".category-menuitem_set[data-category-id='" + categoryId + "']").show();
-      }
+    try {
+        // درخواست به API
+        const response = await fetch(apiUrl);
+        if (!response.ok) {
+            throw new Error('خطا در دریافت محصولات');
+        }
+        const products = await response.json();
 
-      // ۵. تغییر استایل لینک فعال
-      $("#category-list .category-link").removeClass("active");
-      $(this).addClass("active");
-    });
-  });
+        // به‌روزرسانی استایل لینک‌های دسته‌بندی
+        document.querySelectorAll('.category-link').forEach(link => {
+            link.classList.remove('active', 'bg-blue-100', 'text-blue-800');
+        });
+        document.querySelector(`.category-link[data-category="${categoryId}"]`)
+            .classList.add('active', 'bg-blue-100', 'text-blue-800');
+
+        // نمایش محصولات
+        const productsContainer = document.getElementById('products-container');
+        productsContainer.innerHTML = '';
+
+        if (products.length > 0) {
+            products.forEach(product => {
+                const productCard = document.createElement('div');
+                productCard.className = 'bg-white rounded-lg shadow-md overflow-hidden';
+
+                let imagesHtml = '';
+                if (product.product_images && product.product_images.length > 0) {
+                    imagesHtml = `<img src="${product.product_images[0]}" alt="${product.name}" class="w-full h-48 object-cover">`;
+                }
+
+                let discountHtml = '';
+                if (product.discount) {
+                    discountHtml = `<span class="bg-red-100 text-red-800 text-xs px-2 py-1 rounded">${product.discount}</span>`;
+                }
+
+                productCard.innerHTML = `
+                    ${imagesHtml}
+                    <div class="p-4">
+                        <h3 class="text-lg font-semibold">${product.name}</h3>
+                        <p class="text-gray-600">${product.brand}</p>
+                        <div class="flex justify-between items-center mt-2">
+                            <span class="text-lg font-bold">${product.price} تومان</span>
+                            ${discountHtml}
+                        </div>
+                        <div class="mt-2 flex items-center">
+                            <span class="text-yellow-500">★ ${product.rating || "0"}</span>
+                            <span class="text-gray-500 text-sm mr-2">(${product.comments} نظر)</span>
+                        </div>
+                        <a href="/product_detail/${product.id}" class="block mt-4 bg-blue-600 text-white text-center py-2 rounded hover:bg-blue-700 transition">
+                            مشاهده محصول
+                        </a>
+                    </div>
+                `;
+                productsContainer.appendChild(productCard);
+            });
+        } else {
+            document.getElementById('no-products').classList.remove('hidden');
+        }
+    } catch (error) {
+        console.error('خطا:', error);
+        alert('خطا در دریافت محصولات');
+    } finally {
+        document.getElementById('loading-spinner').classList.add('hidden');
+    }
+}
+
+// بارگذاری اولیه محصولات
+document.addEventListener('DOMContentLoaded', () => {
+    loadProducts('all');
+});
 </script>
 {% endblock main %}
 {% include 'footer.html' %}

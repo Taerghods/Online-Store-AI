@@ -12,8 +12,27 @@ class Category(models.Model):
     slug = models.SlugField(max_length=255, unique=True, allow_unicode=True, blank=True, null=True)
     is_sub_category = models.BooleanField(default=False)
 
+    def save(self, *args, **kwargs):
+        # تنظیم خودکار is_sub_category بر اساس parent
+        self.is_sub_category = self.parent is not None
+        super().save(*args, **kwargs)
+
+        # به‌روزرسانی is_sub_category برای زیرمجموعه‌ها
+        if self.children.exists():
+            self.children.update(is_sub_category=True)
+
     def get_product_count(self):
-        return self.product_set.filter(is_deleted=False).count()
+        # شمارش محصولات دسته‌بندی و زیرمجموعه‌ها
+        category_ids = self.get_all_subcategories().values_list('id', flat=True)
+        return Product.objects.filter(category__id__in=category_ids, is_deleted=False).count()
+
+    def get_all_subcategories(self):
+        # دریافت تمام زیرمجموعه‌ها به صورت بازگشتی
+        subcategories = Category.objects.filter(parent=self)
+        result = [self]
+        for subcategory in subcategories:
+            result.extend(subcategory.get_all_subcategories())
+        return Category.objects.filter(id__in=[cat.id for cat in result])
 
     def __str__(self):
         return f"{self.name}"

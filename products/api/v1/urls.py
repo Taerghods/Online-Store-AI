@@ -7,8 +7,11 @@ router = DefaultRouter()
 router.register(r'category', CategoryModelViewSet),
 router.register(r'product', ProductModelViewSet),
 router.register(r'discount', DiscountModelViewSet),
+router.register(r'products_category/(?P<category_id>\d+)', ProductByCategoryViewSet, basename='products-by-category')
 
 urlpatterns = [
     path('', include(router.urls)),
-    path('CategoryProductsAPI/', CategoryProductsAPIView.as_view(), name='CategoryProductsAPI'),
+    # path('ProductDetailAPI/', ProductDetailAPIView.as_view(), name='ProductDetailAPI'),
+
 ]
+

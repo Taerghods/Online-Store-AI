@@ -7,7 +7,7 @@
 <section>
     <div class="flex-grow container mx-auto p-12 ">
         <!-- عنوان غیر فیکس -->
-        <div class="fixed left-0 right-0 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+        <div class="fixed left-0 right-0 top-16 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
             <p class="flex justify-center items-center text-pink-500 text-xl font-bold">
                 {% trans "Customer Dashboard" %}
             </p>
@@ -18,7 +18,7 @@
 
         <!-- Tabs -->
         <div class="flex justify-center space-x-4 my-6">
-            <button class="tab-btn px-4 py-2 bg-gray-300 text-gray-800 rounded active" data-tab="recent-orders">{% trans "Recent Orders" %}</button>
+            <button class="tab-btn px-4 py-2 bg-gray-300 text-gray-800 rounded active" data-tab="recent-orders">{% trans "Status Recent Orders" %}</button>
             <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="order-history">{% trans "Order History" %}</button>
             <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="profile" onclick="window.location.href='/profile'">{% trans "Profile" %}</button>
             <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="address" onclick="window.location.href='/address'">{% trans "Address" %}</button>
@@ -27,13 +27,7 @@
         <!-- Content Panels -->
         <div id="tab-content" class="bg-white shadow p-6 rounded space-y-4">
             <div id="recent-orders" class="tab-panel">
-                <p class="text-gray-500">{% trans "Loading recent orders..." %}</p>
-            </div>
-            <div id="order-history" class="tab-panel hidden">
-                <p class="text-gray-500">{% trans "Loading order history..." %}</p>
-            </div>
-            <div id="profile" class="tab-panel hidden">
-                <p class="text-gray-500">{% trans "Loading profile info..." %}</p>
+                <p class="text-gray-500">{% trans "Loading ..." %}</p>
             </div>
         </div>
     </div>
