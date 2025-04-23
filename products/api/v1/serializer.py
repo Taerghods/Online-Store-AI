@@ -3,61 +3,6 @@ from products.models import *
 from django.utils import timezone
 
 
-class CategorySerializer(serializers.ModelSerializer):
-    product_count = serializers.SerializerMethodField()
-    subcategories = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Category
-        fields = ['id', 'name', 'slug', 'parent', 'is_sub_category',
-                 'product_count', 'subcategories']
-
-    def get_product_count(self, obj):
-        return obj.get_product_count()
-
-    def get_subcategories(self, obj):
-        subcategories = obj.category_set.all()
-        return CategorySerializer(subcategories, many=True).data
-
-
-class DiscountSerializer(serializers.ModelSerializer):
-    expires_in = serializers.SerializerMethodField()
-    product_name = serializers.CharField(source='product.name', read_only=True)
-    discount = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Discount
-        fields = ['id', 'product_name', 'discount', 'expires_at', 'expires_in']
-
-    def get_discount(self, obj):
-        return f"{obj.discount}%" if obj.discount is not None else None
-
-    def get_expires_in(self, obj):
-        try:
-            expires_at = obj.expires_at
-            if not expires_at:
-                return None
-
-            now = timezone.now()
-            delta = expires_at - now
-
-            if delta.total_seconds() <= 0:
-                return "منقضی شده"
-
-            days = delta.days
-            hours = delta.seconds // 3600
-
-            if days > 0:
-                return f"{days} روز مانده"
-            elif hours > 0:
-                return f"{hours} ساعت مانده"
-            else:
-                minutes = (delta.seconds % 3600) // 60
-                return f"{minutes} دقیقه مانده"
-        except Discount.DoesNotExist:
-            return None
-
-
 class ProductSerializer(serializers.ModelSerializer):
     images_1 = serializers.ImageField(write_only=True, required=False)
     images_2 = serializers.ImageField(write_only=True, required=False)
@@ -70,11 +15,11 @@ class ProductSerializer(serializers.ModelSerializer):
     comments = serializers.IntegerField(source='comment_set.count', read_only=True)
     rating = serializers.IntegerField(source='comment_set.rating', read_only=True)
     product_comments = serializers.SerializerMethodField()
-    category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all())
+    category_name = serializers.CharField(source='category.name', read_only=True)
 
     class Meta:
         model = Product
-        fields = ['id', 'name', 'brand', 'stock', 'stock_remaining', 'price', 'category', 'discount',
+        fields = ['id', 'name', 'brand', 'stock', 'stock_remaining', 'price', 'category', 'category_name', 'discount',
                   'expires_in', 'rating', 'comments', 'product_comments', 'product_images', 'images_1', 'images_2', 'images_3', 'images_4', 'images_5']
 
     def validate(self, data):
@@ -150,27 +95,63 @@ class ProductSerializer(serializers.ModelSerializer):
         return comments
 
 
+class CategorySerializer(serializers.ModelSerializer):
+    product_count = serializers.SerializerMethodField()
+    subcategories = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Category
+        fields = ['id', 'name', 'slug', 'parent', 'is_sub_category',
+                 'product_count', 'subcategories']
+
+    def get_product_count(self, obj):
+        return obj.get_product_count()
+
+    def get_subcategories(self, obj):
+        subcategories = obj.category_set.all()
+        # فقط فیلدهای مورد نیاز را برگردان
+        return [
+            {'id': subcat.id, 'name': subcat.name, 'slug': subcat.slug}
+            for subcat in subcategories
+        ]
+
+
+class DiscountSerializer(serializers.ModelSerializer):
+    expires_in = serializers.SerializerMethodField()
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    discount = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Discount
+        fields = ['id', 'product_name', 'discount', 'expires_at', 'expires_in']
+
+    def get_discount(self, obj):
+        return f"{obj.discount}%" if obj.discount is not None else None
+
+    def get_expires_in(self, obj):
+        try:
+            expires_at = obj.expires_at
+            if not expires_at:
+                return None
+
+            now = timezone.now()
+            delta = expires_at - now
+
+            if delta.total_seconds() <= 0:
+                return "منقضی شده"
+
+            days = delta.days
+            hours = delta.seconds // 3600
+
+            if days > 0:
+                return f"{days} روز مانده"
+            elif hours > 0:
+                return f"{hours} ساعت مانده"
+            else:
+                minutes = (delta.seconds % 3600) // 60
+                return f"{minutes} دقیقه مانده"
+        except Discount.DoesNotExist:
+            return None
+
+
 # ------------------------------------------------
-
-
-class CategoryWithProductsSerializer(serializers.ModelSerializer):
-    class CategoryWithProductsSerializer(serializers.ModelSerializer):
-        product_count = serializers.SerializerMethodField()
-        subcategories = serializers.SerializerMethodField()
-        products = serializers.SerializerMethodField()
-
-        class Meta:
-            model = Category
-            fields = ['id', 'name', 'slug', 'parent', 'is_sub_category', 'product_count', 'subcategories', 'products']
-
-        def get_product_count(self, obj):
-            return obj.get_product_count()
-
-        def get_subcategories(self, obj):
-            subcategories = obj.category_set.all()
-            return CategorySerializer(subcategories, many=True).data
-
-        def get_products(self, obj):
-            # فقط محصولات غیرحذف‌شده رو بگیر
-            products = Product.objects.filter(category=obj, is_deleted=False)
-            return ProductSerializer(products, many=True, context=self.context).data

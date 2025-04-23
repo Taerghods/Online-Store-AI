@@ -34,6 +34,10 @@ class CustomUserManager(BaseUserManager):
 
 
 class CustomUser(AbstractBaseUser, PermissionsMixin):
+    class Meta:
+        verbose_name = "کاربر"
+        verbose_name_plural = "کاربرها"
+
     class Roles(models.TextChoices):
         MANAGER = 'manager', 'مدیر'
         SUPERVISOR = 'supervisor', 'ناظر'
@@ -87,6 +91,10 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
 
 class Address(models.Model):
+    class Meta:
+        verbose_name = "آدرس"
+        verbose_name_plural = "آدرس ها"
+
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='addresses', verbose_name=_("کاربر"))
     province = models.CharField(max_length=255, verbose_name=_("استان"))
     city = models.CharField(max_length=255, verbose_name=_("شهر"))

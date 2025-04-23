@@ -1,20 +1,44 @@
-from rest_framework.generics import get_object_or_404
+from rest_framework import viewsets, filters, generics
+from rest_framework.permissions import AllowAny
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework_word_filter.filter import FullWordSearchFilter
+from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework import viewsets, status
-from rest_framework.views import APIView
 from .serializer import *
 from products.models import *
+
+
+class ProductModelViewSet(viewsets.ModelViewSet):
+    model = Product
+    queryset = Product.objects.all()
+    serializer_class = ProductSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        category_id = self.request.query_params.get('category')
+        if category_id:
+            return Product.objects.filter(category_id=category_id)
+        return Product.objects.all()
+
 
 class CategoryModelViewSet(viewsets.ModelViewSet):
     model = Category
     queryset = model.objects.all()
     serializer_class = CategorySerializer
+    permission_classes = [AllowAny]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, FullWordSearchFilter]
+    search_fields = ['name']  # اضافه کردن امکان جستجو بر اساس نام
 
+    def get_queryset(self):
+        parent_id = self.request.query_params.get('parent')
+        search_query = self.request.query_params.get('search', None)
 
-class ProductModelViewSet(viewsets.ModelViewSet):
-    model = Product
-    queryset = model.objects.all()
-    serializer_class = ProductSerializer
+        if search_query:
+            return Category.objects.filter(name__icontains=search_query)
+
+        if parent_id:
+            return Category.objects.filter(parent_id=parent_id)
+        return Category.objects.filter(parent__isnull=True)
 
 
 class DiscountModelViewSet(viewsets.ModelViewSet):
@@ -26,32 +50,26 @@ class DiscountModelViewSet(viewsets.ModelViewSet):
 # --------------------------------------------------
 
 
-class CategoryProductsAPIView(APIView):
-    # serializer_class = CategoryProductsSerializer
+class ProductByCategoryViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = ProductSerializer
+    permission_classes = [AllowAny]
 
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, FullWordSearchFilter]
+    search_fields = ['name', 'brand']
+    filterset_fields = ['category']
+    word_fields = ['name', 'brand']
 
-    def get(self, request):
-        category_id = request.query_params.get('category_id')
-
+    def get_queryset(self):
+        """
+        فیلتر کردن محصولات بر اساس category_id از URL
+        """
+        category_id = self.kwargs.get('category_id')
         if category_id:
-            # اگر category_id ارسال شده، محصولات آن دسته‌بندی را برگردان
             try:
-                category = get_object_or_404(Category, id=category_id)
-                products = Product.objects.filter(category=category, is_deleted=False)
-                serializer = CategoryWithProductsSerializer(category, context={'request': request})
-                if not products.exists():
-                    return Response(
-                        {"detail": "No products found in this category.", "category": CategorySerializer(category, context={'request': request}).data},
-                        status=status.HTTP_200_OK
-                    )
-                return Response(serializer.data, status=status.HTTP_200_OK)
-            except ValueError:
-                return Response(
-                    {"detail": "Invalid category_id provided."},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-        else:
-            # اگر category_id ارسال نشده، لیست تمام دسته‌بندی‌ها را برگردان
-            categories = Category.objects.all()
-            serializer = CategorySerializer(categories, many=True, context={'request': request})
-            return Response(serializer.data, status=status.HTTP_200_OK)
+                category = Category.objects.get(id=category_id)
+                category_ids = category.get_all_subcategories().values_list('id', flat=True)
+                return Product.objects.filter(category__id__in=category_ids, is_deleted=False).select_related(
+                    'category').prefetch_related('comment_set', 'discount')
+            except Category.DoesNotExist:
+                return Product.objects.none()
+        return Product.objects.filter(is_deleted=False).select_related('category').prefetch_related('comment_set', 'discount')
