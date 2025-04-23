@@ -1,12 +1,24 @@
-from pip._vendor.requests.models import Response
-from rest_framework import viewsets, filters, status
-from rest_framework.generics import get_object_or_404
+from rest_framework import viewsets, filters, generics
 from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework.views import APIView
 from rest_framework_word_filter.filter import FullWordSearchFilter
+from rest_framework.decorators import action
+from rest_framework.response import Response
 from .serializer import *
 from products.models import *
+
+
+class ProductModelViewSet(viewsets.ModelViewSet):
+    model = Product
+    queryset = Product.objects.all()
+    serializer_class = ProductSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        category_id = self.request.query_params.get('category')
+        if category_id:
+            return Product.objects.filter(category_id=category_id)
+        return Product.objects.all()
 
 
 class CategoryModelViewSet(viewsets.ModelViewSet):
@@ -14,13 +26,19 @@ class CategoryModelViewSet(viewsets.ModelViewSet):
     queryset = model.objects.all()
     serializer_class = CategorySerializer
     permission_classes = [AllowAny]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, FullWordSearchFilter]
+    search_fields = ['name']  # اضافه کردن امکان جستجو بر اساس نام
 
+    def get_queryset(self):
+        parent_id = self.request.query_params.get('parent')
+        search_query = self.request.query_params.get('search', None)
 
-class ProductModelViewSet(viewsets.ModelViewSet):
-    model = Product
-    queryset = model.objects.all()
-    serializer_class = ProductSerializer
-    permission_classes = [AllowAny]
+        if search_query:
+            return Category.objects.filter(name__icontains=search_query)
+
+        if parent_id:
+            return Category.objects.filter(parent_id=parent_id)
+        return Category.objects.filter(parent__isnull=True)
 
 
 class DiscountModelViewSet(viewsets.ModelViewSet):
@@ -30,17 +48,6 @@ class DiscountModelViewSet(viewsets.ModelViewSet):
 
 
 # --------------------------------------------------
-
-
-# class ProductDetailAPIView(APIView):
-#     model = Product
-#     serializer_class = ProductSerializer
-#     permission_classes = [AllowAny]
-#
-#     def get(self, request):
-#         model_obj = get_object_or_404(self.model)
-#         serializer = self.serializer_class(model_obj, context={'request': request})
-#         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 class ProductByCategoryViewSet(viewsets.ReadOnlyModelViewSet):

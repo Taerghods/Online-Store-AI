@@ -2,46 +2,31 @@
 {% include 'link & script.html' %}
 {% include 'header.html' %}
 {% block main %}
-<section class="flex flex-col">
-    <div class="flex-grow container mx-auto p-12 mb-14">
-        <div class="flex justify-center">
-            <img src="../media/back.jpeg" alt="back" class="h-[400px] mx-auto">
+<section class="flex flex-col min-h-screen">
+    <div class="flex-grow container mx-auto p-6 md:p-12">
+        <div class="flex justify-center mb-8">
+            <img src="../media/back.jpeg" alt="back" class="h-[300px] md:h-[400px] rounded-lg shadow-md">
         </div>
-        <hr/>
+        <hr class="border-gray-200 mb-8"/>
 
         <!-- بخش دسته‌بندی‌ها و محصولات -->
-        <div class="flex flex-col md:flex-row p-12 gap-8">
-            <!-- سایدبار دسته‌بندی‌ها -->
-            <div class="w-full md:w-1/4 bg-gray-50 p-4 rounded-lg shadow" id="category-list">
-                <h2 class="text-xl font-bold mb-4 text-right">دسته‌بندی‌ها</h2>
-                <ul class="space-y-2 text-right">
-                    <li>
-                        <a href="#" class="category-link block p-2 rounded hover:bg-gray-200 active bg-blue-100 text-blue-800"
-                           data-category="all" onclick="loadProducts('all')">
-                            همه محصولات
-                        </a>
-                    </li>
-                    {% for category in categories %}
-                    <li>
-                        <a href="#" class="category-link block p-2 rounded hover:bg-gray-200"
-                           data-category="{{ category.id }}" onclick="loadProducts({{ category.id }})">
-                            {{ category.name }}
-                        </a>
-                        {% if category.children.all %}
-                        <ul class="mr-4 mt-2 space-y-1">
-                            {% for child in category.children.all %}
-                            <li>
-                                <a href="#" class="category-link block p-2 rounded hover:bg-gray-200"
-                                   data-category="{{ child.id }}" onclick="loadProducts({{ child.id }})">
-                                    - {{ child.name }}
-                                </a>
-                            </li>
-                            {% endfor %}
-                        </ul>
-                        {% endif %}
-                    </li>
-                    {% endfor %}
-                </ul>
+        <div class="flex flex-col md:flex-row gap-6 md:gap-8">
+            <!-- سایدبار دسته‌بندی‌ها - نسخه بهبود یافته -->
+            <div class="w-full md:w-1/4 bg-white p-6 rounded-lg shadow-md border border-gray-100">
+                <h2 class="text-xl md:text-2xl font-bold mb-6 text-right text-gray-800 border-b pb-3 border-gray-200">دسته‌بندی‌ها</h2>
+
+                <!-- نان‌خرده‌های بهبود یافته -->
+                <div id="category-breadcrumb" class="flex flex-wrap gap-2 mb-4 text-right text-sm">
+                    <button onclick="loadMainCategories()" class="text-blue-600 hover:text-blue-800 flex items-center">
+                        <i class="fas fa-home ml-1"></i>
+                        همه محصولات
+                    </button>
+                </div>
+
+                <!-- لیست درختی دسته‌بندی‌های بهبود یافته -->
+                <div id="categories-container" class="space-y-1 text-right">
+                    <ul id="category-tree" class="space-y-1"></ul>
+                </div>
             </div>
 
             <!-- بخش نمایش محصولات -->
@@ -62,43 +47,254 @@
 </section>
 
 <script>
+// وضعیت فعلی دسته‌بندی‌ها
+let currentCategoriesState = {
+    breadcrumb: [],
+    currentCategory: null
+};
+
+// تابع برای بارگیری دسته‌بندی‌های اصلی
+async function loadMainCategories() {
+    currentCategoriesState.breadcrumb = [];
+    updateBreadcrumb();
+
+    try {
+        const response = await fetch('http://127.0.0.1:8000/products_api/category/');
+        if (!response.ok) throw new Error('خطا در دریافت دسته‌بندی‌ها');
+        const categories = await response.json();
+
+        renderCategories(categories.filter(cat => !cat.parent));
+    } catch (error) {
+        console.error('خطا:', error);
+        document.getElementById('category-tree').innerHTML = '<p class="text-red-500 p-3">خطا در بارگیری دسته‌بندی‌ها</p>';
+    }
+}
+
+// تابع برای بارگیری زیردسته‌ها
+async function loadSubCategories(parentId, parentName) {
+    currentCategoriesState.breadcrumb.push({ id: parentId, name: parentName });
+    updateBreadcrumb();
+
+    try {
+        const response = await fetch(`http://127.0.0.1:8000/products_api/category/?parent=${parentId}`);
+        if (!response.ok) throw new Error('خطا در دریافت زیردسته‌ها');
+        const subCategories = await response.json();
+
+        if (subCategories.length > 0) {
+            renderCategories(subCategories);
+        } else {
+            loadProducts(parentId);
+        }
+    } catch (error) {
+        console.error('خطا:', error);
+        document.getElementById('category-tree').innerHTML = '<p class="text-red-500 p-3">خطا در بارگیری زیردسته‌ها</p>';
+    }
+}
+
+// تابع برای رندر دسته‌بندی‌ها به صورت درختی
+async function renderCategories(categories) {
+    const container = document.getElementById('category-tree');
+    container.innerHTML = '';
+
+    // افزودن آیتم "همه محصولات"
+    const allProductsLi = document.createElement('li');
+    allProductsLi.className = 'mb-1';
+    const allProductsDiv = document.createElement('div');
+    allProductsDiv.className = 'flex justify-between items-center p-3 rounded-lg hover:bg-blue-50 cursor-pointer transition-colors duration-200 text-blue-600 font-medium';
+    allProductsDiv.innerHTML = `
+        <i class="fas fa-boxes ml-2"></i>
+        <span>همه محصولات</span>
+        <span class="text-gray-400 text-xs bg-gray-100 px-2 py-1 rounded-full">${await getTotalProductsCount()}+</span>
+    `;
+    allProductsDiv.onclick = () => {
+        currentCategoriesState.breadcrumb = [];
+        updateBreadcrumb();
+        loadProducts('all');
+    };
+    allProductsLi.appendChild(allProductsDiv);
+    container.appendChild(allProductsLi);
+
+    if (categories.length === 0) {
+        container.innerHTML += '<li class="text-gray-500 p-3">دسته‌بندی‌ای یافت نشد</li>';
+        return;
+    }
+
+    for (const category of categories) {
+        const li = document.createElement('li');
+        li.className = 'mb-1';
+
+        const categoryDiv = document.createElement('div');
+        categoryDiv.className = 'flex justify-between items-center p-3 rounded-lg hover:bg-blue-50 cursor-pointer transition-colors duration-200';
+        categoryDiv.onclick = () => loadProducts(category.id);
+
+        const categoryContent = document.createElement('div');
+        categoryContent.className = 'flex items-center';
+
+        const categoryIcon = document.createElement('i');
+        categoryIcon.className = 'fas fa-folder ml-2 text-blue-400';
+
+        const categoryName = document.createElement('span');
+        categoryName.className = 'text-gray-700';
+        categoryName.textContent = category.name;
+
+        categoryContent.appendChild(categoryIcon);
+        categoryContent.appendChild(categoryName);
+
+        const rightSection = document.createElement('div');
+        rightSection.className = 'flex items-center';
+
+        const productCount = document.createElement('span');
+        productCount.className = 'text-gray-400 text-xs bg-gray-100 px-2 py-1 rounded-full ml-2';
+        productCount.textContent = `${category.product_count || 0}`;
+
+        const toggleIcon = document.createElement('i');
+        toggleIcon.className = 'fas fa-chevron-left text-gray-400 text-xs transition-transform duration-200 ml-2';
+        toggleIcon.style.transform = 'rotate(0deg)';
+
+        rightSection.appendChild(productCount);
+        if (category.subcategories && category.subcategories.length > 0) {
+            rightSection.appendChild(toggleIcon);
+        }
+
+        categoryDiv.appendChild(categoryContent);
+        categoryDiv.appendChild(rightSection);
+
+        li.appendChild(categoryDiv);
+
+        // اگر زیردسته‌ها وجود دارند
+        if (category.subcategories && category.subcategories.length > 0) {
+            const subUl = document.createElement('ul');
+            subUl.className = 'pr-4 hidden space-y-1 mt-1 border-r-2 border-blue-100';
+            li.appendChild(subUl);
+
+            // پر کردن زیردسته‌ها
+            for (const subCat of category.subcategories) {
+                const subLi = document.createElement('li');
+                subLi.className = 'mb-1';
+
+                const subDiv = document.createElement('div');
+                subDiv.className = 'flex justify-between items-center p-2 pl-6 rounded-lg hover:bg-blue-50 cursor-pointer transition-colors duration-200';
+
+                const subContent = document.createElement('div');
+                subContent.className = 'flex items-center';
+
+                const subIcon = document.createElement('i');
+                subIcon.className = 'fas fa-folder-open ml-2 text-blue-300 text-sm';
+
+                const subName = document.createElement('span');
+                subName.className = 'text-gray-600 text-sm';
+                subName.textContent = subCat.name;
+
+                subContent.appendChild(subIcon);
+                subContent.appendChild(subName);
+
+                const subCount = document.createElement('span');
+                subCount.className = 'text-gray-400 text-xs bg-gray-100 px-2 py-1 rounded-full';
+                subCount.textContent = `${subCat.product_count || 0}`;
+
+                subDiv.appendChild(subContent);
+                subDiv.appendChild(subCount);
+                subDiv.onclick = () => loadProducts(subCat.id);
+
+                subLi.appendChild(subDiv);
+                subUl.appendChild(subLi);
+            }
+
+            // افزودن امکان باز و بسته کردن زیردسته‌ها
+            categoryDiv.onclick = (e) => {
+                e.stopPropagation();
+                const isOpen = subUl.classList.contains('hidden');
+                subUl.classList.toggle('hidden', !isOpen);
+                toggleIcon.style.transform = isOpen ? 'rotate(-90deg)' : 'rotate(0deg)';
+                if (isOpen) {
+                    currentCategoriesState.breadcrumb.push({ id: category.id, name: category.name });
+                    updateBreadcrumb();
+                }
+            };
+        }
+
+        container.appendChild(li);
+    }
+}
+
+// تابع برای دریافت تعداد کل محصولات
+async function getTotalProductsCount() {
+    try {
+        const response = await fetch('http://127.0.0.1:8000/products_api/product-count/');
+        if (!response.ok) throw new Error('خطا در دریافت تعداد محصولات');
+        const data = await response.json();
+        return data.count || 0;
+    } catch (error) {
+        console.error('خطا:', error);
+        return 0;
+    }
+}
+
+// تابع برای به‌روزرسانی نان‌خرده‌ها
+function updateBreadcrumb() {
+    const breadcrumbContainer = document.getElementById('category-breadcrumb');
+    breadcrumbContainer.innerHTML = '';
+
+    // افزودن "همه محصولات" به عنوان پایه
+    const allProductsCrumb = document.createElement('button');
+    allProductsCrumb.className = 'text-blue-600 hover:text-blue-800 flex items-center text-sm';
+    allProductsCrumb.innerHTML = '<i class="fas fa-home ml-1"></i> همه محصولات';
+    allProductsCrumb.onclick = () => {
+        currentCategoriesState.breadcrumb = [];
+        updateBreadcrumb();
+        loadMainCategories();
+        loadProducts('all');
+    };
+    breadcrumbContainer.appendChild(allProductsCrumb);
+
+    // افزودن دسته‌بندی‌های دیگر در نان‌خرده‌ها
+    currentCategoriesState.breadcrumb.forEach((item, index) => {
+        const separator = document.createElement('span');
+        separator.className = 'text-gray-400 mx-1';
+        separator.innerHTML = '<i class="fas fa-chevron-left text-xs"></i>';
+        breadcrumbContainer.appendChild(separator);
+
+        const crumb = document.createElement('button');
+        crumb.className = 'text-blue-600 hover:text-blue-800 text-sm';
+        crumb.textContent = item.name;
+        crumb.onclick = () => {
+            currentCategoriesState.breadcrumb = currentCategoriesState.breadcrumb.slice(0, index + 1);
+            updateBreadcrumb();
+            loadSubCategories(
+                currentCategoriesState.breadcrumb[index].id,
+                currentCategoriesState.breadcrumb[index].name
+            );
+        };
+        breadcrumbContainer.appendChild(crumb);
+    });
+}
+
 // تابع برای بارگذاری محصولات
 async function loadProducts(categoryId) {
-    // نمایش اسپینر بارگذاری
     document.getElementById('loading-spinner').classList.remove('hidden');
     document.getElementById('no-products').classList.add('hidden');
+    document.getElementById('products-container').innerHTML = '';
 
-    // آدرس API
     let apiUrl;
     if (categoryId === 'all') {
         apiUrl = 'http://127.0.0.1:8000/products_api/product/';
     } else {
-        apiUrl = `http://127.0.0.1:8000/products_api/products_category/${categoryId}/`;
+        apiUrl = `http://127.0.0.1:8000/products_api/productsByCategory/${categoryId}/`;
     }
 
     try {
-        // درخواست به API
         const response = await fetch(apiUrl);
         if (!response.ok) {
             throw new Error('خطا در دریافت محصولات');
         }
         const products = await response.json();
 
-        // به‌روزرسانی استایل لینک‌های دسته‌بندی
-        document.querySelectorAll('.category-link').forEach(link => {
-            link.classList.remove('active', 'bg-blue-100', 'text-blue-800');
-        });
-        document.querySelector(`.category-link[data-category="${categoryId}"]`)
-            .classList.add('active', 'bg-blue-100', 'text-blue-800');
-
-        // نمایش محصولات
         const productsContainer = document.getElementById('products-container');
-        productsContainer.innerHTML = '';
 
         if (products.length > 0) {
             products.forEach(product => {
                 const productCard = document.createElement('div');
-                productCard.className = 'bg-white rounded-lg shadow-md overflow-hidden';
+                productCard.className = 'bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition';
 
                 let imagesHtml = '';
                 if (product.product_images && product.product_images.length > 0) {
@@ -107,23 +303,23 @@ async function loadProducts(categoryId) {
 
                 let discountHtml = '';
                 if (product.discount) {
-                    discountHtml = `<span class="bg-red-100 text-red-800 text-xs px-2 py-1 rounded">${product.discount}</span>`;
+                    discountHtml = `<span class="bg-red-100 text-red-800 text-xs px-2 py-1 rounded">${product.discount}%</span>`;
                 }
 
                 productCard.innerHTML = `
                     ${imagesHtml}
                     <div class="p-4">
-                        <h3 class="text-lg font-semibold">${product.name}</h3>
-                        <p class="text-gray-600">${product.brand}</p>
+                        <h3 class="text-lg font-semibold text-gray-800">${product.name}</h3>
+                        <p class="text-gray-600 text-sm">${product.brand || 'بدون برند'}</p>
                         <div class="flex justify-between items-center mt-2">
-                            <span class="text-lg font-bold">${product.price} تومان</span>
+                            <span class="text-lg font-bold text-gray-900">${product.price} تومان</span>
                             ${discountHtml}
                         </div>
                         <div class="mt-2 flex items-center">
                             <span class="text-yellow-500">★ ${product.rating || "0"}</span>
-                            <span class="text-gray-500 text-sm mr-2">(${product.comments} نظر)</span>
+                            <span class="text-gray-500 text-sm mr-2">(${product.comments || 0} نظر)</span>
                         </div>
-                        <a href="/product_detail/${product.id}" class="block mt-4 bg-blue-600 text-white text-center py-2 rounded hover:bg-blue-700 transition">
+                        <a href="/product_detail/${product.id}" class="block mt-4 bg-blue-600 text-white text-center py-2 rounded-lg hover:bg-blue-700 transition">
                             مشاهده محصول
                         </a>
                     </div>
@@ -135,14 +331,16 @@ async function loadProducts(categoryId) {
         }
     } catch (error) {
         console.error('خطا:', error);
-        alert('خطا در دریافت محصولات');
+        document.getElementById('no-products').classList.remove('hidden');
+        document.getElementById('no-products').innerHTML = '<p class="text-red-500">خطا در دریافت محصولات</p>';
     } finally {
         document.getElementById('loading-spinner').classList.add('hidden');
     }
 }
 
-// بارگذاری اولیه محصولات
+// بارگذاری اولیه
 document.addEventListener('DOMContentLoaded', () => {
+    loadMainCategories();
     loadProducts('all');
 });
 </script>

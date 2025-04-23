@@ -1,17 +1,15 @@
 from django.urls import path, include
 from .views import *
 from rest_framework.routers import DefaultRouter
+from rest_framework_nested import routers
 
 
 router = DefaultRouter()
-router.register(r'category', CategoryModelViewSet),
-router.register(r'product', ProductModelViewSet),
+router.register(r'category', CategoryModelViewSet, basename='category'),
+router.register(r'product', ProductModelViewSet, basename='product'),
 router.register(r'discount', DiscountModelViewSet),
-router.register(r'products_category/(?P<category_id>\d+)', ProductByCategoryViewSet, basename='products-by-category')
+router.register(r'productsByCategory/(?P<category_id>\d+)', ProductByCategoryViewSet, basename='productsByCategory')
 
 urlpatterns = [
     path('', include(router.urls)),
-    # path('ProductDetailAPI/', ProductDetailAPIView.as_view(), name='ProductDetailAPI'),
-
 ]
-

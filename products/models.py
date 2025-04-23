@@ -7,19 +7,20 @@ from core.models import TimeMixin
 
 
 class Category(models.Model):
-    name = models.CharField(max_length=255)
-    parent = models.ForeignKey("self", on_delete=models.SET_NULL, blank=True, null=True)
-    slug = models.SlugField(max_length=255, unique=True, allow_unicode=True, blank=True, null=True)
-    is_sub_category = models.BooleanField(default=False)
+    class Meta:
+        verbose_name = "دسته‌بندی"
+        verbose_name_plural = "دسته‌بندی‌ها"
+        ordering = ['name']
+
+    name = models.CharField(max_length=255, verbose_name="نام دسته‌بندی")
+    parent = models.ForeignKey("self", on_delete=models.SET_NULL, blank=True, null=True, verbose_name="دسته‌بندی والد")
+    slug = models.SlugField(max_length=255, unique=True, allow_unicode=True, blank=True, null=True, verbose_name="اسلاگ")
+    is_sub_category = models.BooleanField(default=False, verbose_name="آیا زیردسته است؟")
 
     def save(self, *args, **kwargs):
         # تنظیم خودکار is_sub_category بر اساس parent
         self.is_sub_category = self.parent is not None
         super().save(*args, **kwargs)
-
-        # به‌روزرسانی is_sub_category برای زیرمجموعه‌ها
-        if self.children.exists():
-            self.children.update(is_sub_category=True)
 
     def get_product_count(self):
         # شمارش محصولات دسته‌بندی و زیرمجموعه‌ها
@@ -39,6 +40,11 @@ class Category(models.Model):
 
 
 class Product(TimeMixin):
+    class Meta:
+        verbose_name = "محصول"
+        verbose_name_plural = "محصولات"
+        ordering = ['name']
+
     name = models.CharField(max_length=255, verbose_name=_("نام"))
     brand = models.CharField(max_length=255, verbose_name=_("برند"))
     stock = models.PositiveIntegerField(verbose_name=_("موجودی کل"))
@@ -67,6 +73,10 @@ class Image(models.Model):
 
 
 class Discount(TimeMixin):
+    class Meta:
+        verbose_name = "تخفیف"
+        verbose_name_plural = "تخفیف"
+
     product = models.OneToOneField(Product, on_delete=models.CASCADE, verbose_name=_("محصول"))
     discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0, validators=[MinValueValidator(0), MaxValueValidator(99)], verbose_name=_("درصد تخفیف"))
     expires_at = models.DateTimeField(blank=True, null=True, verbose_name=_("انقضا"))
