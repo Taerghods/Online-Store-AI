@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2025-04-14 11:01+0000\n"
+"POT-Creation-Date: 2025-04-24 18:32+0330\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,29 +17,158 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
-#: products/models.py:20
-msgid "name"
-msgstr "نام"
 
-#: products/models.py:21
-msgid "brand"
-msgstr "برند"
+#: accounts/models.py:48 products/models.py:48
+msgid "نام"
+msgstr "name"
 
-#: products/models.py:22
-msgid "stock"
-msgstr "موجودی کل"
+#: accounts/models.py:49
+msgid "تلفن"
+msgstr "tell"
 
-#: products/models.py:23
-msgid "stock_remaining"
-msgstr "موجودی مانده"
+#: accounts/models.py:50
+msgid "ایمیل"
+msgstr "email"
 
-#: products/models.py:24
-msgid "price"
-msgstr "قیمت"
+#: accounts/models.py:51 interaction/models.py:12 orders/models.py:54
+msgid "تاریخ ایجاد"
+msgstr "creat_at"
 
-#: products/models.py:25
-msgid "category"
-msgstr "دسته بندی"
+#: accounts/models.py:52
+msgid "تاریخ ویرایش"
+msgstr "update_at"
+
+#: accounts/models.py:53
+msgid "نقش"
+msgstr "role"
+
+#: accounts/models.py:98 interaction/models.py:9 orders/models.py:30
+#: orders/models.py:39
+msgid "کاربر"
+msgstr "user"
+
+#: accounts/models.py:99
+msgid "استان"
+msgstr "province"
+
+#: accounts/models.py:100
+msgid "شهر"
+msgstr "city"
+
+#: accounts/models.py:101
+msgid "خیابان"
+msgstr "street"
+
+#: accounts/models.py:102
+msgid "کدپستی"
+msgstr "zip code"
+
+#: interaction/models.py:8 orders/models.py:31 orders/models.py:51
+#: products/models.py:71 products/models.py:80
+msgid "محصول"
+msgstr "product"
+
+#: interaction/models.py:10
+msgid "رتبه"
+msgstr "rating"
+
+#: interaction/models.py:11
+msgid "نظر"
+msgstr "comment"
+
+#: orders/admin.py:19
+msgid "معتبر"
+msgstr "is_valid"
+
+#: orders/models.py:9 orders/models.py:99
+msgid "کد تخفیف"
+msgstr "discount_code"
+
+#: orders/models.py:12 products/models.py:81
+msgid "درصد تخفیف"
+msgstr "discount"
+
+#: orders/models.py:13
+msgid "حداکثر تخفیف"
+msgstr "max_discount"
+
+#: orders/models.py:14 products/models.py:82
+msgid "انقضا"
+msgstr "expires_at"
+
+#: orders/models.py:15 products/models.py:83
+msgid "فعال"
+msgstr "is_active"
+
+#: orders/models.py:32 orders/models.py:52
+msgid "تعداد"
+msgstr "quantity"
+
+#: orders/models.py:40
+msgid "آدرس"
+msgstr "address"
+
+#: orders/models.py:41
+msgid "وضعیت خرید"
+msgstr "status_buy"
+
+#: orders/models.py:42
+msgid "وضعیت پرداخت"
+msgstr "status_payment"
+
+#: orders/models.py:43
+#, fuzzy
+#| msgid "تاریخ ایجاد"
+msgid "تاریخ"
+msgstr "creat_at"
+
+#: orders/models.py:50 orders/models.py:98
+msgid "سفارش"
+msgstr "order"
+
+#: orders/models.py:53
+msgid "فیمت بعد از تخفیف"
+msgstr "price_with_discount"
+
+#: orders/models.py:100
+msgid "قیمت کل"
+msgstr "total_price"
+
+#: orders/models.py:101
+msgid "قیمت نهایی با تخفیف"
+msgstr "final_price"
+
+#: products/admin.py:16
+msgid "تعداد محصولات"
+msgstr "product_count"
+
+#: products/admin.py:70
+msgid "تخفیف"
+msgstr "discount"
+
+#: products/models.py:49
+msgid "برند"
+msgstr "brand"
+
+#: products/models.py:50
+msgid "موجودی کل"
+msgstr "stock"
+
+#: products/models.py:51
+msgid "موجودی مانده"
+msgstr "stock_remaining"
+
+#: products/models.py:52
+msgid "قیمت"
+msgstr "price"
+
+#: products/models.py:53
+msgid "دسته بندی"
+msgstr "category"
+
+#: products/models.py:72
+msgid "عکس های محصول"
+msgstr "product_image"
 
 #: templates/about.html:10 templates/about.html:19 templates/footer.html:10
 msgid "About Us"
@@ -53,18 +182,170 @@ msgstr "در ساناس ، سبک و کیفیت  هم‌قدم‌اند."
 msgid ""
 "We offer a curated collection of bags and shoes designed to bring elegance, "
 "comfort, and character to your everyday look."
-msgstr "ما مجموعه‌ای خاص از کیف و کفش را با دقت انتخاب کرده‌ایم تا به استایل روزمره شما زیبایی، راحتی و اصالت ببخشند."
+msgstr ""
+"ما مجموعه‌ای خاص از کیف و کفش را با دقت انتخاب کرده‌ایم تا به استایل روزمره "
+"شما زیبایی، راحتی و اصالت ببخشند."
 
 #: templates/about.html:25
 msgid ""
 "Driven by a passion for fashion and a love for details, our goal is to "
 "create a smooth, satisfying shopping experience—from the moment you visit "
 "our store to the moment your order arrives."
-msgstr "با عشقی عمیق به مد و نگاهی دقیق به جزئیات، ما تجربه‌ای روان، دلپذیر و حرفه‌ای از خرید را برایتان رقم می‌زنیم از لحظه‌ای که وارد سایت می‌شوید تا زمانی که سفارش‌تان به‌دست‌تان می‌رسد."
+msgstr ""
+"با عشقی عمیق به مد و نگاهی دقیق به جزئیات، ما تجربه‌ای روان، دلپذیر و حرفه‌ای "
+"از خرید را برایتان رقم می‌زنیم از لحظه‌ای که وارد سایت می‌شوید تا زمانی که "
+"سفارش‌تان به‌دست‌تان می‌رسد."
 
 #: templates/about.html:26
 msgid "Sanas is more than a shop; it’s where your unique style comes to life."
 msgstr "ساناس فقط یک فروشگاه نیست؛ جایی‌ست که استایل منحصربه‌فرد شما جان می‌گیرد."
+
+#: templates/address.html:11
+#, fuzzy
+#| msgid "Address:"
+msgid "My Addresses"
+msgstr "آدرس"
+
+#: templates/address.html:23 templates/address.html:35
+#: templates/address.html:429
+#, fuzzy
+#| msgid "Address:"
+msgid "Add New Address"
+msgstr "آدرس"
+
+#: templates/address.html:41
+msgid "Province"
+msgstr "استان"
+
+#: templates/address.html:47
+msgid "City"
+msgstr "شهر"
+
+#: templates/address.html:53
+msgid "Street"
+msgstr "خیابان"
+
+#: templates/address.html:59
+msgid "Postal Code"
+msgstr "کدپستی"
+
+#: templates/address.html:66 templates/address.html:303
+#: templates/profile.html:249
+msgid "Cancel"
+msgstr "لغو"
+
+#: templates/address.html:69
+#, fuzzy
+#| msgid "Address:"
+msgid "Save Address"
+msgstr "ذخیره"
+
+#: templates/address.html:76
+msgid "Loading address data..."
+msgstr "در حال بارگیری"
+
+#: templates/address.html:171 templates/profile.html:151
+msgid "Session Expired"
+msgstr "منقضی شد"
+
+#: templates/address.html:172
+msgid "Please login again."
+msgstr "لطفا دوباره وارد شوید."
+
+#: templates/address.html:204
+msgid "No addresses found. Add your first address."
+msgstr "هیچ آدرسی پیدا نشد. اولین آدرس خود را اضافه کنید."
+
+#: templates/address.html:220
+msgid "Edit"
+msgstr "ویرایش"
+
+#: templates/address.html:223
+msgid "Delete"
+msgstr "حذف"
+
+#: templates/address.html:280
+#, fuzzy
+#| msgid "Address:"
+msgid "Edit Address"
+msgstr "ویرایش"
+
+#: templates/address.html:296
+msgid "Are you sure?"
+msgstr "مطمئنی؟"
+
+#: templates/address.html:297
+msgid "This address will be deleted!"
+msgstr "این آدرس حذف خواهد شد!"
+
+#: templates/address.html:302
+msgid "Yes, delete it!"
+msgstr "بله حذفش کن!"
+
+#: templates/address.html:320
+msgid "Deleted!"
+msgstr "حذف شد!"
+
+#: templates/address.html:321
+msgid "Address deleted successfully."
+msgstr "آدرس با موفقیت حذف شد."
+
+#: templates/address.html:326
+msgid "Failed to delete address"
+msgstr "آدرس حذف نشد"
+
+#: templates/address.html:331
+msgid "Error!"
+msgstr "خطا!"
+
+#: templates/address.html:332
+msgid "Error deleting address"
+msgstr "خطا در حذف آدرس"
+
+#: templates/address.html:353
+msgid "Province is required"
+msgstr "فیلد استان مورد نیاز است"
+
+#: templates/address.html:356
+msgid "City is required"
+msgstr "فیلد شهر مورد نیاز است"
+
+#: templates/address.html:359
+msgid "Street is required"
+msgstr "فیلد خیابان مورد نیاز است"
+
+#: templates/address.html:362
+msgid "Postal code is required"
+msgstr "فیلد کدپستی مورد نیاز است"
+
+#: templates/address.html:394
+msgid "Failed to save address"
+msgstr "آدرس ذخیره نشد"
+
+#: templates/address.html:399
+msgid "Success!"
+msgstr "موفقیت!"
+
+#: templates/address.html:401
+msgid "Address updated successfully!"
+msgstr "آدرس با موفقیت به روز شد"
+
+#: templates/address.html:402
+msgid "Address added successfully!"
+msgstr "آدرس با موفقیت اضافه شد!"
+
+#: templates/address.html:417 templates/profile.html:175
+#: templates/profile.html:360
+msgid "Error"
+msgstr "خطا!"
+
+#: templates/address.html:418
+msgid "An error occurred while saving address"
+msgstr "هنگام ذخیره آدرس خطایی رخ داد"
+
+#: templates/cart.html:10
+msgid "Order"
+msgstr "سفارش"
 
 #: templates/contact.html:10 templates/footer.html:16
 msgid "Contact Us"
@@ -74,19 +355,19 @@ msgstr "نماس با ما"
 msgid "Send us a message"
 msgstr "ارسال پیام به ما"
 
-#: templates/contact.html:22 templates/panel_customer.html:22
+#: templates/contact.html:22
 msgid "Your Name"
 msgstr "نام"
 
-#: templates/contact.html:23 templates/panel_customer.html:23
+#: templates/contact.html:23
 msgid "Your Email"
 msgstr "ایمیل"
 
-#: templates/contact.html:24 templates/panel_customer.html:24
+#: templates/contact.html:24
 msgid "Your Message"
 msgstr "پیام"
 
-#: templates/contact.html:26 templates/panel_customer.html:26
+#: templates/contact.html:26
 msgid "Send"
 msgstr "ارسال"
 
@@ -124,19 +405,127 @@ msgstr "ما را در شبکه‌های اجتماعی دنبال کنید"
 
 #: templates/header.html:16
 msgid "SanaS"
-msgstr ""
+msgstr "س انا س"
 
-#: templates/home.html:18
-msgid "All Products"
-msgstr "همه محصولات"
-
-#: templates/panel_customer.html:10
-msgid "Customer panel"
+#: templates/panel_customer.html:12
+#, fuzzy
+#| msgid "Customer panel"
+msgid "Customer Dashboard"
 msgstr "پنل مشتریان"
 
-#: templates/panel_customer.html:20
-msgid "Edit Profile"
+#: templates/panel_customer.html:21
+msgid "Status Recent Orders"
+msgstr "وضعیت سفارشات اخیر"
+
+#: templates/panel_customer.html:22
+msgid "Order History"
+msgstr "تاریخچه سفارش"
+
+#: templates/panel_customer.html:23 templates/profile.html:11
+#, fuzzy
+#| msgid "Edit Profile"
+msgid "Profile"
+msgstr "پروفایل"
+
+#: templates/panel_customer.html:24
+#, fuzzy
+#| msgid "Address:"
+msgid "Address"
+msgstr "آدرس"
+
+#: templates/panel_customer.html:30
+msgid "Loading ..."
+msgstr "در حال بارگذاری ..."
+
+#: templates/profile.html:21
+#, fuzzy
+#| msgid "Contact Information"
+msgid "Profile Information"
+msgstr "اطلاعات فردی"
+
+#: templates/profile.html:26
+#, fuzzy
+#| msgid "name"
+msgid "Username"
+msgstr "نام"
+
+#: templates/profile.html:32 templates/profile.html:240
+#, fuzzy
+#| msgid "Email:"
+msgid "Email"
+msgstr "ایمیل"
+
+#: templates/profile.html:38
+msgid "Phone Number"
+msgstr "تلفن"
+
+#: templates/profile.html:45
+msgid "New Password"
+msgstr "رمز عبور جدید"
+
+#: templates/profile.html:48
+msgid "Leave blank to keep current password"
+msgstr "برای حفظ رمز عبور فعلی، آن را خالی بگذارید"
+
+#: templates/profile.html:54
+#, fuzzy
+#| msgid "Edit Profile"
+msgid "Update Profile"
 msgstr "ویرایش پروفایل"
+
+#: templates/profile.html:152
+msgid "Your session has expired. Do you want to login again?"
+msgstr "آیا می خواهید دوباره وارد شوید؟"
+
+#: templates/profile.html:155
+msgid "Login"
+msgstr "ورود"
+
+#: templates/profile.html:156
+msgid "Continue as guest"
+msgstr "به عنوان مهمان ادامه دهید"
+
+#: templates/profile.html:164
+msgid "Failed to load profile data"
+msgstr "اطلاعات بارگیری نشد"
+
+#: templates/profile.html:227
+msgid "Validation Error"
+msgstr "خطای اعتبارسنجی"
+
+#: templates/profile.html:228
+msgid "Email is required"
+msgstr "فیلد ایمیل مورد نیاز است"
+
+#: templates/profile.html:237
+msgid "Confirm Changes"
+msgstr "تایید تغییرات"
+
+#: templates/profile.html:241
+#, fuzzy
+#| msgid "Phone:"
+msgid "Phone"
+msgstr "تلفن"
+
+#: templates/profile.html:242
+msgid "Password"
+msgstr "رمز عبور"
+
+#: templates/profile.html:244
+msgid "Are you sure you want to update your profile?"
+msgstr "آیا از به روزرسانی مطمئن هستید؟"
+
+#: templates/profile.html:248
+msgid "Update"
+msgstr "به روز رسانی"
+
+#: templates/profile.html:285 templates/profile.html:331
+msgid "Success"
+msgstr "موفقیت"
+
+#: templates/profile.html:286 templates/profile.html:332
+msgid "Profile updated successfully"
+msgstr "اطلاعات با موفقیت به روز شد"
 
 #: templates/rules.html:10
 msgid "Rules Us"
@@ -157,13 +546,16 @@ msgid ""
 "On working days and normal days, except for official holidays and non-"
 "auction times, Tehran is shipped within 24 hours and the city is shipped "
 "within 72 hours."
-msgstr "در روزهای کاری و عادی به غیر از تعطیلات رسمی و تایم غیر حراج تهران ۲۴ساعته و شهرستان ۷۲ساعته ارسال میشود."
+msgstr ""
+"در روزهای کاری و عادی به غیر از تعطیلات رسمی و تایم غیر حراج تهران ۲۴ساعته و "
+"شهرستان ۷۲ساعته ارسال میشود."
 
 #: templates/rules.html:25
 msgid ""
 "Exchanges are possible up to 24 hours after delivery of the goods with the "
 "coordination of the site admin."
-msgstr "تعویض تا 24 ساعت با هماهنگی ادمین سایت بعد از تحویل کالا امکان پذیر میباشد."
+msgstr ""
+"تعویض تا 24 ساعت با هماهنگی ادمین سایت بعد از تحویل کالا امکان پذیر میباشد."
 
 #: templates/rules.html:26
 msgid "The response time is from 9 am to 9 pm."
@@ -176,3 +568,21 @@ msgstr "پرداخت در سایت به صورت انلاین میباشد."
 #: templates/rules.html:28
 msgid "Shipping to Tehran is by courier and outside Tehran is by Pishtaz Post."
 msgstr "ارسال به تهران با پیک و خارج از تهران با پست پیشتاز میباشد."
+
+#~ msgid "brand"
+#~ msgstr "برند"
+
+#~ msgid "stock"
+#~ msgstr "موجودی کل"
+
+#~ msgid "stock_remaining"
+#~ msgstr "موجودی مانده"
+
+#~ msgid "price"
+#~ msgstr "قیمت"
+
+#~ msgid "category"
+#~ msgstr "دسته بندی"
+
+#~ msgid "All Products"
+#~ msgstr "همه محصولات"

@@ -18,6 +18,7 @@ class DiscountCodeAdmin(ManagerOnlyAdmin):
     is_valid.boolean = True
     is_valid.short_description = _('معتبر')
 
+
 @admin.register(CartItem)
 class CartItemAdmin(OperatorOnlyAdmin):
     list_display = ('user', 'product', 'quantity')

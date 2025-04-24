@@ -41,6 +41,13 @@ class DiscountCodeSerializer(serializers.ModelSerializer):
             return None
 
 
+class CartItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CartItem
+        fields = ['--all']
+        read_only_fields = ['created_at']
+
+
 class OrderSerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source='user.username')
 

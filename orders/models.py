@@ -35,7 +35,7 @@ class CartItem(models.Model):
         return f"{self.product.name} {self.quantity}"
 
 
-class Order(models.Model):
+class Order(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
     address = models.OneToOneField(Address, on_delete=models.CASCADE, verbose_name=_("آدرس"))
     status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده')], default='pending', verbose_name=_("وضعیت خرید"))
@@ -51,7 +51,7 @@ class OrderItem(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, verbose_name=_("محصول"))
     quantity = models.PositiveIntegerField(default=1, verbose_name=_("تعداد"))
     price_with_discount = models.PositiveIntegerField(default=0, verbose_name=_("فیمت بعد از تخفیف"))
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ"))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ ایجاد"))
 
     class Meta:
         unique_together = ('order', 'product')

@@ -9,7 +9,7 @@ class Comment(models.Model):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
     rating = models.IntegerField(default=1, validators=[MinValueValidator(1), MaxValueValidator(5)], verbose_name=_("رتبه"))
     text = models.TextField(verbose_name=_("نظر"))
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ"))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ ایجاد"))
 
     def __str__(self):
         return f"Comment by {self.user.username} on {self.product.name}"
