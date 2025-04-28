@@ -19,6 +19,9 @@
     </div>
 </section>
 
+<!-- اضافه کردن اسکریپت SweetAlert -->
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
 <script>
     document.addEventListener('DOMContentLoaded', async () => {
         // تقسیم URL به بخش‌ها
@@ -105,24 +108,41 @@
                 }
             }
 
-            // نمایش اطلاعات محصول
+            // نمایش اطلاعات محصول با چیدمان جدید (تصاویر سمت راست - اطلاعات سمت چپ)
             product.innerHTML = `
-                <div class="mb-8">
-                    ${imagesHtml}
-                </div>
-                <div class="product-info">
-                   <h1 class="text-2xl font-bold mb-2">${data.name}</h1>
-                    <div class="flex justify-between items-center mb-4">
-                        <span class="text-xl text-green-600 font-bold">${data.price} تومان</span>
-                        ${data.discount ? `<span class="bg-red-100 text-red-700 px-2 py-1 rounded">تخفیف: ${data.discount}</span>` : ""}
+                <div class="flex flex-col md:flex-row-reverse gap-8">
+                    <!-- بخش تصاویر (سمت راست) -->
+                    <div class="md:w-1/2">
+                        ${imagesHtml}
                     </div>
-                    <p class="text-sm text-gray-500">برند: ${data.brand || "ناشناس"}</p>
-                    <p class="text-sm text-yellow-500 mt-2">امتیاز: ★ ${data.rating || 0} (${data.comments} نظر)</p>
-                    <a href="/" class="block mt-6 text-center bg-blue-600 text-white py-2 rounded hover:bg-blue-700 transition">
-                        بازگشت به فروشگاه
-                    </a>
+
+                    <!-- بخش اطلاعات محصول (سمت چپ) -->
+                    <div class="md:w-1/2 product-info mt-10">
+                        <h1 class="text-2xl font-2xl mb-4">${data.name}</h1>
+                        <div class="flex justify-between items-center mb-6">
+                            <span class="text-xl text-green-600 font-bold">${data.price} تومان</span>
+                            ${data.discount ? `<span class="bg-red-100 text-red-700 px-2 py-1 rounded">تخفیف: ${data.discount}</span>` : ""}
+                        </div>
+                        <p class="text-sm text-gray-500">برند: ${data.brand || "ناشناس"}</p>
+                        <p class="text-sm text-yellow-500 mt-4">امتیاز: ★ ${data.rating || 0} (${data.comments} نظر)</p>
+                        <div class="flex flex-col sm:flex-row gap-4 mt-10">
+{#                            <button id="add-to-cart" class="bg-violet-500 text-white py-2 px-4 rounded hover:bg-red-700 transition">افزودن به سبد خرید</button>#}
+                            <a href="/" class="bg-violet-500 text-white py-2 px-4 rounded hover:bg-blue-700 transition text-center">بازگشت به فروشگاه</a>
+                        </div>
+                    </div>
                 </div>
             `;
+
+            // اضافه کردن رویداد کلیک برای دکمه افزودن به سبد خرید
+            {#document.getElementById('add-to-cart').addEventListener('click', () => {#}
+            {#    Swal.fire({#}
+            {#        title: 'موفقیت آمیز',#}
+            {#        text: `کالای ${data.name} به سبد خرید اضافه شد`,#}
+            {#        icon: 'success',#}
+            {#        confirmButtonText: 'باشه',#}
+            {#        confirmButtonColor: '#3085d6',#}
+            {#    });});#}
+
 
             // اضافه کردن قابلیت پیمایش با فلش‌ها
             if (data.product_images && data.product_images.length > 1) {

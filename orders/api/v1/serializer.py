@@ -1,6 +1,8 @@
 from rest_framework import serializers
+from accounts.api.v1.serializer import AddressSerializer
 from orders.models import *
 from django.utils import timezone
+from products.api.v1.serializer import ProductSerializer
 
 
 class DiscountCodeSerializer(serializers.ModelSerializer):
@@ -41,15 +43,32 @@ class DiscountCodeSerializer(serializers.ModelSerializer):
             return None
 
 
-class CartItemSerializer(serializers.ModelSerializer):
+class CartSerializer(serializers.ModelSerializer):
+    product = ProductSerializer(read_only=True)
+    product_id = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all(), source='product', write_only=True)
+    total = serializers.SerializerMethodField()
+    items_count = serializers.SerializerMethodField()
+
     class Meta:
-        model = CartItem
-        fields = ['--all']
-        read_only_fields = ['created_at']
+        model = Cart
+        fields = ['id', 'user', 'total', 'items_count''product', 'product_id', 'quantity', 'total_price']
+        read_only_fields = ['id', 'user', 'items', 'total', 'items_count''product', 'total_price']
+
+    def get_total(self, obj):
+        if obj.user:
+            return sum(item.total_price for item in Cart.objects.filter(user=obj.user))
+        return sum(item.total_price for item in Cart.objects.filter(cart_id=obj.cart_id))
+
+    def get_items_count(self, obj):
+        if obj.user:
+            return Cart.objects.filter(user=obj.user).count()
+        return Cart.objects.filter(cart_id=obj.cart_id).count()
 
 
 class OrderSerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source='user.username')
+    address = AddressSerializer(read_only=True)
+    address_id = serializers.PrimaryKeyRelatedField(queryset=Address.objects.all(), source='address', write_only=True, required=True)
 
     class Meta:
         model = Order
@@ -63,7 +82,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrderItem
-        fields = ['id', 'order', 'product_name', 'price', 'quantity', 'discount', 'price_with_discount', 'created_at']
+        fields = ['id', 'order', 'product_name', 'price', 'quantity', 'discount', 'discounted_price', 'created_at']
 
     def get_discount(self, obj):
         try:
@@ -80,6 +99,7 @@ class ReceiptSerializer(serializers.ModelSerializer):
     class Meta:
         model = Receipt
         fields = ['id', 'order', 'product_name', 'discount_code', 'total_price', 'final_price', 'created_at']
+        read_only_fields = ['id', 'total_price', 'final_price', 'created_at']
 
     def get_discount_code(self, obj):
         try:
