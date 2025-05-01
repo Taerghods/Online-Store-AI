@@ -347,25 +347,42 @@
                     zip_code: document.getElementById('zip_code').value.trim(),
                 };
 
-                // اعتبارسنجی ساده
-                // اعتبارسنجی پیشرفته
-                if (!formData.province) {
-                    throw new Error('{% trans "Province is required" %}');
-                }
-                if (!formData.city) {
-                    throw new Error('{% trans "City is required" %}');
-                }
-                if (!formData.street) {
-                    throw new Error('{% trans "Street is required" %}');
-                }
-                if (!formData.zip_code) {
-                    throw new Error('{% trans "Postal code is required" %}');
-                }
+                if (!formData.province) throw new Error('{% trans "Province is required" %}');
+                if (!formData.city) throw new Error('{% trans "City is required" %}');
+                if (!formData.street) throw new Error('{% trans "Street is required" %}');
+                if (!formData.zip_code) throw new Error('{% trans "Postal code is required" %}');
 
                 const addressId = document.getElementById('address-id').value;
                 const isEdit = !!addressId;
 
-                // ساخت body با فرمت مورد نیاز سرور
+                // چک تکراری بودن فقط بین آدرس‌های کاربر لاگین شده
+                if (!isEdit) {
+                    const existingResponse = await makeAuthenticatedRequest(apiUrl, {
+                        method: 'GET',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        }
+                    });
+
+                    if (!existingResponse.ok) {
+                        throw new Error('{% trans "Failed to validate address" %}');
+                    }
+
+                    const existingAddresses = await existingResponse.json();
+
+                    // فیلتر فقط روی آدرس‌های کاربر لاگین شده (فرض میکنیم API فقط آدرس‌های کاربر رو میده)
+                    const duplicate = existingAddresses.find(addr =>
+                        addr.province.trim().toLowerCase() === formData.province.toLowerCase() &&
+                        addr.city.trim().toLowerCase() === formData.city.toLowerCase() &&
+                        addr.street.trim().toLowerCase() === formData.street.toLowerCase() &&
+                        addr.zip_code.trim() === formData.zip_code
+                    );
+
+                    if (duplicate) {
+                        throw new Error('{% trans "You have already added this address." %}');
+                    }
+                }
+
                 const requestBody = {
                     province: formData.province,
                     city: formData.city,
@@ -386,10 +403,9 @@
                     body: JSON.stringify(requestBody)
                 });
 
-                const responseData = await response.json(); // خواندن پاسخ سرور در هر حالت
+                const responseData = await response.json();
 
                 if (!response.ok) {
-                    // نمایش خطاهای اعتبارسنجی سرور
                     const errorMsg = responseData.detail ||
                                     (responseData.errors ? JSON.stringify(responseData.errors) : '{% trans "Failed to save address" %}');
                     throw new Error(errorMsg);
@@ -404,7 +420,6 @@
                     confirmButtonText: 'OK'
                 });
 
-                // ریست فرم و بارگذاری مجدد لیست
                 addressForm.reset();
                 document.getElementById('address-id').value = '';
                 await loadAddresses();
@@ -422,6 +437,7 @@
             }
         });
 
+
         // Show add address form
         addAddressBtn.addEventListener('click', function() {
             addressForm.reset();
@@ -429,12 +445,17 @@
             addressFormTitle.textContent = '{% trans "Add New Address" %}';
             addressListSection.classList.add('hidden');
             addressFormSection.classList.remove('hidden');
+            addressSuccessMessage.classList.add('hidden');
+            addressErrorMessage.classList.add('hidden');
         });
 
         // Cancel address form
         cancelAddressBtn.addEventListener('click', function() {
+            addressForm.reset();
             addressFormSection.classList.add('hidden');
             addressListSection.classList.remove('hidden');
+            addressSuccessMessage.classList.add('hidden');
+            addressErrorMessage.classList.add('hidden');;
         });
 
         // Helper function to get CSRF token

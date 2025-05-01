@@ -26,7 +26,7 @@ class CartAdmin(OperatorOnlyAdmin):
 
 @admin.register(Order)
 class OrderAdmin(OperatorOnlyAdmin):
-    list_display = ('user', 'address', 'status_buy', 'status_payment', 'created_at')
+    list_display = ('user', 'status_buy', 'status_payment', 'created_at')
     list_filter = ('created_at',)
     search_fields = ('user.username', 'receipt.created_at', 'status_buy', 'status_payment', 'created_at')
     ordering = ('-created_at',)

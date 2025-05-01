@@ -1,8 +1,13 @@
+import json
+
 from rest_framework import serializers
-from accounts.api.v1.serializer import AddressSerializer
-from orders.models import *
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+from orders.models import *
 from products.api.v1.serializer import ProductSerializer
+from accounts.api.v1.serializer import AddressSerializer
+from products.models import Product
+from accounts.models import Address
 
 
 class DiscountCodeSerializer(serializers.ModelSerializer):
@@ -18,61 +23,154 @@ class DiscountCodeSerializer(serializers.ModelSerializer):
         return f"{obj.discount}%" if obj.discount is not None else None
 
     def get_expires_in(self, obj):
-        try:
-            expires_at = obj.expires_at
-            if not expires_at:
-                return None
-
-            now = timezone.now()
-            delta = expires_at - now
-
-            if delta.total_seconds() <= 0:
-                return "منقضی شده"
-
-            days = delta.days
-            hours = delta.seconds // 3600
-
-            if days > 0:
-                return f"{days} روز مانده"
-            elif hours > 0:
-                return f"{hours} ساعت مانده"
-            else:
-                minutes = (delta.seconds % 3600) // 60
-                return f"{minutes} دقیقه مانده"
-        except Discount.DoesNotExist:
+        expires_at = obj.expires_at
+        if not expires_at:
             return None
+        now = timezone.now()
+        delta = expires_at - now
+        if delta.total_seconds() <= 0:
+            return "منقضی شده"
+        days = delta.days
+        hours = delta.seconds // 3600
+        if days > 0:
+            return f"{days} روز مانده"
+        elif hours > 0:
+            return f"{hours} ساعت مانده"
+        else:
+            minutes = (delta.seconds % 3600) // 60
+            return f"{minutes} دقیقه مانده"
 
 
 class CartSerializer(serializers.ModelSerializer):
     product = ProductSerializer(read_only=True)
-    product_id = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all(), source='product', write_only=True)
-    total = serializers.SerializerMethodField()
-    items_count = serializers.SerializerMethodField()
+    product_id = serializers.IntegerField(write_only=True, required=True)
+    quantity = serializers.IntegerField(min_value=1, required=True)
+    total = serializers.SerializerMethodField(read_only=True)
+    items_count = serializers.SerializerMethodField(read_only=True)
+    total_price = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Cart
-        fields = ['id', 'user', 'total', 'items_count''product', 'product_id', 'quantity', 'total_price']
-        read_only_fields = ['id', 'user', 'items', 'total', 'items_count''product', 'total_price']
+        fields = ['id', 'product', 'product_id', 'quantity', 'total_price', 'total', 'items_count']
+        read_only_fields = ['id', 'product', 'total_price', 'total', 'items_count']
+
+    def validate(self, data):
+        product_id = data.get('product_id')
+        quantity = data.get('quantity')
+        try:
+            product = Product.objects.get(id=product_id)
+            if quantity > product.stock_remaining:
+                raise serializers.ValidationError(
+                    _("موجودی محصول کافی نیست. موجودی: %(stock)s") % {'stock': product.stock_remaining}
+                )
+            data['product'] = product
+        except Product.DoesNotExist:
+            raise serializers.ValidationError(_("محصول یافت نشد."))
+        return data
 
     def get_total(self, obj):
-        if obj.user:
-            return sum(item.total_price for item in Cart.objects.filter(user=obj.user))
-        return sum(item.total_price for item in Cart.objects.filter(cart_id=obj.cart_id))
+        user = self.context['request'].user if self.context.get('request') and self.context['request'].user.is_authenticated else None
+        if user:
+            return sum(item.total_price for item in Cart.objects.filter(user=user))
+        else:
+            cart_cookie = self.context['request'].COOKIES.get('cart', '[]')
+            try:
+                cart_items = json.loads(cart_cookie)
+                product_ids = [item['product_id'] for item in cart_items]
+                products = Product.objects.filter(id__in=product_ids)
+                product_map = {p.id: p for p in products}
+                total = 0
+                for item in cart_items:
+                    if item['product_id'] in product_map:
+                        product = product_map[item['product_id']]
+                        try:
+                            discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
+                            discount_percent = discount_obj.discount if discount_obj.is_valid() else 0
+                        except Discount.DoesNotExist:
+                            discount_percent = 0
+                        price = product.price * (1 - discount_percent / 100)
+                        total += price * item['quantity']
+                return total
+            except json.JSONDecodeError:
+                return 0
 
     def get_items_count(self, obj):
-        if obj.user:
-            return Cart.objects.filter(user=obj.user).count()
-        return Cart.objects.filter(cart_id=obj.cart_id).count()
+        user = self.context['request'].user if self.context.get('request') and self.context['request'].user.is_authenticated else None
+        if user:
+            return Cart.objects.filter(user=user).count()
+        else:
+            cart_cookie = self.context['request'].COOKIES.get('cart', '[]')
+            try:
+                cart_items = json.loads(cart_cookie)
+                return len(cart_items)
+            except json.JSONDecodeError:
+                return 0
+
+    def get_total_price(self, obj):
+        return obj.total_price if obj.product else 0
 
 
 class OrderSerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source='user.username')
     address = AddressSerializer(read_only=True)
-    address_id = serializers.PrimaryKeyRelatedField(queryset=Address.objects.all(), source='address', write_only=True, required=True)
+    address_id = serializers.PrimaryKeyRelatedField(
+        queryset=Address.objects.all(),
+        write_only=True,
+        required=False,
+        allow_null=True
+    )
+    new_address = AddressSerializer(write_only=True, required=False, allow_null=True)
+    discount_code = serializers.CharField(write_only=True, required=False, allow_null=True)
+    cart_items = CartSerializer(many=True, write_only=True, required=True)
 
     class Meta:
         model = Order
-        fields = ['id', 'user', 'username', 'status_buy', 'status_payment', 'created_at']
+        fields = [
+            'id', 'user', 'username', 'address', 'address_id', 'new_address',
+            'status_buy', 'status_payment', 'created_at', 'discount_code', 'cart_items'
+        ]
+        read_only_fields = ['id', 'user', 'username', 'status_buy', 'status_payment', 'created_at']
+
+    def validate(self, data):
+        address_id = data.get('address_id')
+        new_address = data.get('new_address')
+
+        # اطمینان از اینکه فقط یکی از address_id یا new_address ارائه شده است
+        if address_id and new_address:
+            raise serializers.ValidationError(
+                _("نمی‌توانید همزمان آدرس موجود و آدرس جدید ارائه دهید.")
+            )
+        if not address_id and not new_address:
+            raise serializers.ValidationError(
+                _("باید یک آدرس موجود انتخاب کنید یا آدرس جدید ارائه دهید.")
+            )
+
+        # ولیدیشن آدرس موجود
+        if address_id:
+            user = self.context['request'].user
+            # address_id حالا یک شیء Address است، بنابراین مستقیماً بررسی می‌کنیم
+            if address_id.user != user:
+                raise serializers.ValidationError(
+                    _("آدرس انتخاب‌شده متعلق به کاربر نیست.")
+                )
+
+        return data
+
+    def validate_discount_code(self, value):
+        if not value:
+            return None
+        try:
+            discount_code = DiscountCode.objects.get(code=value)
+            if not discount_code.is_valid():
+                raise serializers.ValidationError(_("کد تخفیف نامعتبر یا منقضی شده است."))
+            return discount_code
+        except DiscountCode.DoesNotExist:
+            raise serializers.ValidationError(_("کد تخفیف وجود ندارد."))
+
+    def validate_cart_items(self, value):
+        if not value:
+            raise serializers.ValidationError(_("سبد خرید خالی است."))
+        return value
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
@@ -83,27 +181,34 @@ class OrderItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderItem
         fields = ['id', 'order', 'product_name', 'price', 'quantity', 'discount', 'discounted_price', 'created_at']
+        read_only_fields = ['id', 'order', 'product_name', 'price', 'discount', 'discounted_price', 'created_at']
 
     def get_discount(self, obj):
         try:
             discount_value = obj.product.discount.discount
             return f"{discount_value}%" if discount_value is not None else None
-        except Discount.DoesNotExist:
+        except AttributeError:
             return None
 
 
 class ReceiptSerializer(serializers.ModelSerializer):
-    product_name = serializers.ReadOnlyField(source='product.name')
     discount_code = serializers.SerializerMethodField()
 
     class Meta:
         model = Receipt
-        fields = ['id', 'order', 'product_name', 'discount_code', 'total_price', 'final_price', 'created_at']
-        read_only_fields = ['id', 'total_price', 'final_price', 'created_at']
+        fields = ['id', 'order', 'discount_code', 'total_price', 'final_price', 'created_at']
+        read_only_fields = ['id', 'order', 'total_price', 'final_price', 'created_at']
 
     def get_discount_code(self, obj):
-        try:
-            discount_value = obj.discount_code.discount  # دسترسی به تخفیف کد تخفیف
-            return f"{discount_value}%" if discount_value is not None else None
-        except Discount.DoesNotExist:
-            return None
+        if obj.discount_code and obj.discount_code.is_valid():
+            return f"{obj.discount_code.discount}%"
+        return None
+
+    def validate(self, data):
+        # این فقط برای ایجاد/به‌روزرسانی دستی رسید از طریق API است
+        if self.instance:
+            if self.instance.total_price == 0:
+                raise serializers.ValidationError(_("قیمت کل نمی‌تواند صفر باشد."))
+            if self.instance.final_price == 0:
+                raise serializers.ValidationError(_("قیمت نهایی نمی‌تواند صفر باشد."))
+        return data

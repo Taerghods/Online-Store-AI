@@ -30,7 +30,7 @@ class CustomUserAdmin(OperatorOnlyAdmin):
 
 @admin.register(Address)
 class AddressAdmin(OperatorOnlyAdmin):
-    list_display = ('province', 'city', 'street', 'zip_code', 'user')
+    list_display = ('id', 'province', 'city', 'street', 'zip_code', 'is_default', 'user')
     list_filter = ('city',)
     search_fields = ('user.username', 'city')
     ordering = ('city',)

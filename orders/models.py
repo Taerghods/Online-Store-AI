@@ -5,7 +5,6 @@ from django.db import models, transaction
 from accounts.models import *
 from products.models import *
 from core.models import *
-import uuid
 
 
 class DiscountCode(TimeMixin):
@@ -27,44 +26,39 @@ class DiscountCode(TimeMixin):
         return f"{self.code} - {self.discount}%"
 
 
-class Cart(models.Model):
+class Cart(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, null=True, blank=True,related_name='carts', verbose_name=_('کاربر'))
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='cart_items', verbose_name=_("محصول"))
-    cart_id = models.CharField(max_length=36, null=True, blank=True, unique=True, verbose_name=_("شناسه سبد خرید"))
     quantity = models.PositiveIntegerField(default=1, verbose_name=_("تعداد"), validators=[MinValueValidator(1)],)
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ ایجاد"))
 
     class Meta:
         db_table = 'orders_cart'
         verbose_name = _("سبد خرید")
         verbose_name_plural = _("سبدهای خرید")
+        indexes = [models.Index(fields=['user', 'product']),]
 
     def clean(self):
-        if self.quantity < 1:
-            raise ValidationError(_("تعداد نمی‌تواند کمتر از ۱ باشد"))
-
         if self.quantity > self.product.stock_remaining:
-            raise ValidationError(
-                _("موجودی محصول کافی نیست. موجودی: %(stock)s") % {'stock': self.product.stock_remaining})
+            raise ValidationError(_("موجودی محصول کافی نیست. موجودی: %(stock)s") % {'stock': self.product.stock_remaining})
 
     def save(self, *args, **kwargs):
-        if not self.cart_id:
-            self.cart_id = str(uuid.uuid4())  # تولید UUID منحصربه‌فرد برای سبد خرید
-        self.full_clean()
+        self.clean()
         super().save(*args, **kwargs)
 
     @property
     def total_price(self):
+        if not self.product or self.product.price is None or self.quantity <= 0:
+            raise ValidationError(_("محصول یا تعداد نامعتبر است"))
+
         try:
-            discount_obj = Discount.objects.get(product=self.product)
+            discount_obj = Discount.objects.filter(product=self.product, is_active=True).latest('created_at')
             discount_percent = discount_obj.discount if discount_obj.is_valid() else 0
         except Discount.DoesNotExist:
             discount_percent = 0
 
         price = self.product.price
-        if discount_percent == 0:
-            return price * self.quantity
-        return (price - (price * (discount_percent / 100))) * self.quantity
+        discounted_price = price * (1 - discount_percent / 100)
+        return discounted_price * self.quantity
 
     def __str__(self):
         return f"{self.product.name} {self.quantity}"
@@ -72,9 +66,14 @@ class Cart(models.Model):
 
 class Order(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
-    address = models.OneToOneField(Address, on_delete=models.CASCADE, verbose_name=_("آدرس"))
     status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده')], default='pending', verbose_name=_("وضعیت خرید"))
     status_payment = models.CharField(max_length=20, choices=[('Paid', 'پرداخت شد'), ('Not_Paid', 'پرداخت نشد')], default='Not_Paid', verbose_name=_("وضعیت پرداخت"))
+
+    #snapChat
+    snapping_province = models.CharField(max_length=255, null=True, blank=True)
+    snapping_city = models.CharField(max_length=255, null=True, blank=True)
+    snapping_province = models.CharField(max_length=255, null=True, blank=True)
+    snapping_zip_code = models.CharField(max_length=255, null=True, blank=True)
 
     def __str__(self):
         return f"Order {self.id} - {self.user.username}"
@@ -88,8 +87,6 @@ class OrderItem(TimeMixin):
 
     class Meta:
         unique_together = ('order', 'product')
-        verbose_name = _("آیتم سفارش")
-        verbose_name_plural = _("آیتم‌های سفارش")
 
     def calculate_discounted_price(self):
         try:
@@ -99,10 +96,9 @@ class OrderItem(TimeMixin):
         except Discount.DoesNotExist:
             discount_percent = 0
 
-        product_price = self.product.price
-        if discount_percent == 0:
-            return product_price * self.quantity
-        return (product_price - (product_price * (discount_percent / 100))) * self.quantity
+        price = self.product.price
+        discounted_price = price * (1 - discount_percent / 100)
+        return discounted_price * self.quantity
 
 
     def save(self, *args, **kwargs):
@@ -149,7 +145,7 @@ class Receipt(TimeMixin):
     final_price = models.PositiveIntegerField(default=0, verbose_name=_("قیمت نهایی با تخفیف"))
 
     def calculate_total_price(self):
-        return sum(i.discounted_price for i in self.order.orderitem_set.all()) if items.exists() else 0
+        return sum(i.discounted_price for i in self.order.orderitem_set.all()) if self.order.orderitem_set.exists() else 0
 
 
     def calculate_final_price_with_discount(self):

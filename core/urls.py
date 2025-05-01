@@ -16,5 +16,5 @@ urlpatterns = [
     path('product_detail/<int:pk>/', TemplateView.as_view(template_name="product_detail.html"), name='product_detail'),
     path('cart/', TemplateView.as_view(template_name="cart.html"), name='cart'),
     path('order/', TemplateView.as_view(template_name="order.html"), name='order'),
-    path('test/', TemplateView.as_view(template_name="TEST.html"), name='test'),
+    path('test/', TemplateView.as_view(template_name="TEST.html"), name='test1'),
 ]

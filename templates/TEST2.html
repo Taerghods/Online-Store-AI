@@ -1,0 +1,1013 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% block header %}{% include 'header.html' %}{% endblock %}
+{% block main %}
+<style>
+.cart-control-btn {
+    @apply transition-all duration-300 ease-in-out;
+}
+.cart-control-btn button {
+    @apply bg-transparent border-none outline-none cursor-pointer;
+}
+.cart-control-btn span {
+    @apply font-bold min-w-[20px] text-center;
+}
+</style>
+<section class="flex flex-col min-h-screen pt-16">
+    <div class="flex-grow container mx-auto p-6 md:p-12">
+        <!-- تصویر هدر -->
+        <div class="flex justify-center mb-8">
+            <img src="../media/back.jpeg" alt="back" class="h-[300px] md:h-[400px] rounded-lg shadow-md">
+        </div>
+        <hr class="border-gray-200 mb-8"/>
+
+        <!-- بخش دسته‌بندی‌ها و محصولات -->
+        <div class="flex flex-col md:flex-row gap-6 md:gap-8">
+            <!-- سایدبار دسته‌بندی‌ها -->
+            <div class="w-full md:w-1/4 bg-white p-6 rounded-lg shadow-md border border-gray-100">
+                <h2 class="text-xl md:text-2xl font-bold mb-6 text-right text-gray-800 border-b pb-3 border-gray-200">{% trans "Categories" %}</h2>
+                <div id="category-breadcrumb" class="flex flex-wrap gap-2 mb-4 text-right text-sm">
+                    <button onclick="loadMainCategories()" class="text-blue-600 hover:text-blue-800 flex items-center">
+                        <i class="fas fa-home ml-1"></i>
+                        {% trans "All Products" %}
+                    </button>
+                </div>
+                <div id="categories-container" class="space-y-1 text-right">
+                    <ul id="category-tree" class="space-y-1"></ul>
+                </div>
+            </div>
+
+            <!-- بخش نمایش محصولات و سبد خرید -->
+            <div class="w-full md:w-3/4">
+                <!-- تب‌های محصولات و سبد خرید -->
+                <div class="mb-6">
+                    <div class="flex border-b">
+                        <button id="products-tab" class="py-2 px-4 text-blue-600 border-b-2 border-blue-600">{% trans "Products" %}</button>
+                        <button id="cart-tab" class="py-2 px-4 text-gray-600 hover:text-blue-600">{% trans "Cart" %}</button>
+                        <button id="checkout-tab" class="py-2 px-4 text-gray-600 hover:text-blue-600">{% trans "Checkout" %}</button>
+                    </div>
+                </div>
+
+                <!-- محصولات -->
+                <div id="products-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <!-- محصولات با JavaScript لود می‌شوند -->
+                </div>
+
+                <!-- سبد خرید -->
+                <div id="cart-container" class="hidden">
+                    <h2 class="text-xl font-bold mb-4">{% trans "Your Cart" %}</h2>
+                    <div id="cart-items" class="space-y-4"></div>
+                    <div id="cart-total" class="mt-4 text-lg font-bold"></div>
+                    <div class="mt-4">
+                        <button id="proceed-to-checkout" class="py-2 px-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700">{% trans "Proceed to Checkout" %}</button>
+                    </div>
+                </div>
+
+                <!-- چک‌اوت -->
+                <div id="checkout-container" class="hidden">
+                    <h2 class="text-xl font-bold mb-4">{% trans "Checkout" %}</h2>
+                    <form id="checkout-form" class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">{% trans "Address" %}</label>
+                            <select id="address-select" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                                <option value="">{% trans "Select an address" %}</option>
+                            </select>
+                            <button type="button" id="add-new-address" class="mt-2 text-blue-600 hover:text-blue-800">{% trans "Add New Address" %}</button>
+                        </div>
+                        <div id="new-address-form" class="hidden space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">{% trans "Province" %}</label>
+                                <input type="text" id="new-province" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">{% trans "City" %}</label>
+                                <input type="text" id="new-city" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">{% trans "Zip Code" %}</label>
+                                <input type="text" id="new-zip-code" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">{% trans "Discount Code" %}</label>
+                            <input type="text" id="discount-code" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                        </div>
+                        <button type="submit" class="py-2 px-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700">{% trans "Place Order" %}</button>
+                    </form>
+                </div>
+
+                <div id="loading-spinner" class="hidden text-center py-8">
+                    <div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500"></div>
+                    <p class="mt-2 text-gray-600">{% trans "Loading..." %}</p>
+                </div>
+                <div id="no-products" class="hidden text-center py-8">
+                    <p class="text-gray-500">{% trans "No products found." %}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- مودال ورود -->
+    <div id="login-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden flex items-center justify-center z-50">
+        <div class="bg-white rounded-lg p-6 w-full max-w-md">
+            <h2 class="text-xl font-bold mb-4">{% trans "Login" %}</h2>
+            <form id="login-form" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">{% trans "Username" %}</label>
+                    <input type="text" id="username" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">{% trans "Password" %}</label>
+                    <input type="password" id="password" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                </div>
+                <div id="login-error" class="hidden text-red-500 text-sm"></div>
+                <button type="submit" class="py-2 px-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700">{% trans "Login" %}</button>
+                <button type="button" id="close-login-modal" class="py-2 px-4 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">{% trans "Cancel" %}</button>
+            </form>
+        </div>
+    </div>
+</section>
+<script>
+// شیء برای ذخیره تعداد محصولات در سبد خرید
+let cartQuantities = {};
+let currentCategoriesState = {
+    breadcrumb: [],
+    currentCategory: null
+};
+
+// تابع برای رفرش توکن
+async function refreshToken() {
+    const refreshToken = localStorage.getItem('refresh_token');
+    if (!refreshToken) return false;
+    try {
+        const response = await fetch('http://127.0.0.1:8000/api/token/refresh/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ refresh: refreshToken })
+        });
+        if (!response.ok) throw new Error('Failed to refresh token');
+        const data = await response.json();
+        localStorage.setItem('access_token', data.access);
+        return true;
+    } catch (error) {
+        console.error('Error refreshing token:', error);
+        return false;
+    }
+}
+
+// تابع برای ارسال درخواست با مدیریت توکن
+async function fetchWithAuth(url, options) {
+    let token = localStorage.getItem('access_token');
+    options.headers = options.headers || {};
+    if (token) {
+        options.headers['Authorization'] = `Bearer ${token}`;
+    }
+    let response = await fetch(url, options);
+    if (response.status === 401) {
+        const refreshed = await refreshToken();
+        if (refreshed) {
+            token = localStorage.getItem('access_token');
+            options.headers['Authorization'] = `Bearer ${token}`;
+            response = await fetch(url, options);
+        } else {
+            showLoginModal();
+        }
+    }
+    return response;
+}
+
+// تابع برای بارگیری دسته‌بندی‌ها
+async function loadMainCategories() {
+    currentCategoriesState.breadcrumb = [];
+    updateBreadcrumb();
+    try {
+        const response = await fetch('http://127.0.0.1:8000/products_api/category/');
+        if (!response.ok) throw new Error('{% trans "Error loading categories" %}');
+        const categories = await response.json();
+        renderCategories(categories.filter(cat => !cat.parent));
+    } catch (error) {
+        console.error('Error:', error);
+        document.getElementById('category-tree').innerHTML = `<p class="text-red-500 p-3">{% trans "Error loading categories" %}</p>`;
+    }
+}
+
+// تابع برای بارگیری زیردسته‌ها
+async function loadSubCategories(parentId, parentName) {
+    currentCategoriesState.breadcrumb.push({ id: parentId, name: parentName });
+    updateBreadcrumb();
+    try {
+        const response = await fetch(`http://127.0.0.1:8000/products_api/category/?parent=${parentId}`);
+        if (!response.ok) throw new Error('{% trans "Error loading subcategories" %}');
+        const subCategories = await response.json();
+        if (subCategories.length > 0) {
+            renderCategories(subCategories);
+        } else {
+            loadProducts(parentId);
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        document.getElementById('category-tree').innerHTML = `<p class="text-red-500 p-3">{% trans "Error loading subcategories" %}</p>`;
+    }
+}
+
+// تابع برای رندر دسته‌بندی‌ها
+async function renderCategories(categories) {
+    const container = document.getElementById('category-tree');
+    container.innerHTML = '';
+    const allProductsLi = document.createElement('li');
+    allProductsLi.className = 'mb-1';
+    const allProductsDiv = document.createElement('div');
+    allProductsDiv.className = 'flex justify-between items-center p-3 rounded-lg hover:bg-blue-50 cursor-pointer transition-colors duration-200 text-blue-600 font-medium';
+    allProductsDiv.innerHTML = `
+        <i class="fas fa-boxes ml-2"></i>
+        <span>{% trans "All Products" %}</span>
+        ${(await getTotalProductsCount()) > 0 ? `<span class="text-gray-400 text-xs bg-gray-100 px-2 py-1 rounded-full">${await getTotalProductsCount()}+</span>` : ''}
+    `;
+    allProductsDiv.onclick = () => {
+        currentCategoriesState.breadcrumb = [];
+        updateBreadcrumb();
+        loadProducts('all');
+    };
+    allProductsLi.appendChild(allProductsDiv);
+    container.appendChild(allProductsLi);
+
+    if (categories.length === 0) {
+        container.innerHTML += `<li class="text-gray-500 p-3">{% trans "No categories found" %}</li>`;
+        return;
+    }
+
+    for (const category of categories) {
+        const li = document.createElement('li');
+        li.className = 'mb-1';
+        const categoryDiv = document.createElement('div');
+        categoryDiv.className = 'flex justify-between items-center p-3 rounded-lg hover:bg-blue-50 cursor-pointer transition-colors duration-200';
+        categoryDiv.onclick = () => loadProducts(category.id);
+        const categoryContent = document.createElement('div');
+        categoryContent.className = 'flex items-center';
+        const categoryIcon = document.createElement('i');
+        categoryIcon.className = 'fas fa-folder ml-2 text-blue-400';
+        const categoryName = document.createElement('span');
+        categoryName.className = 'text-gray-700';
+        categoryName.textContent = category.name;
+        categoryContent.appendChild(categoryIcon);
+        categoryContent.appendChild(categoryName);
+        const rightSection = document.createElement('div');
+        rightSection.className = 'flex items-center';
+        const productCount = document.createElement('span');
+        productCount.className = 'text-gray-400 text-xs bg-gray-100 px-2 py-1 rounded-full ml-2';
+        productCount.textContent = `${category.product_count || 0}`;
+        const toggleIcon = document.createElement('i');
+        toggleIcon.className = 'fas fa-chevron-left text-gray-400 text-xs transition-transform duration-200 ml-2';
+        toggleIcon.style.transform = 'rotate(0deg)';
+        rightSection.appendChild(productCount);
+        if (category.subcategories && category.subcategories.length > 0) {
+            rightSection.appendChild(toggleIcon);
+        }
+        categoryDiv.appendChild(categoryContent);
+            categoryDiv.appendChild(rightSection);
+            li.appendChild(categoryDiv);
+
+            if (category.subcategories && category.subcategories.length > 0) {
+                const subUl = document.createElement('ul');
+                subUl.className = 'pr-4 hidden space-y-1 mt-1 border-r-2 border-blue-100';
+                li.appendChild(subUl);
+                for (const subCat of category.subcategories) {
+                    const subLi = document.createElement('li');
+                    subLi.className = 'mb-1';
+                    const subDiv = document.createElement('div');
+                    subDiv.className = 'flex justify-between items-center p-2 pl-6 rounded-lg hover:bg-blue-50 cursor-pointer transition-colors duration-200';
+                    const subContent = document.createElement('div');
+                    subContent.className = 'flex items-center';
+                    const subIcon = document.createElement('i');
+                    subIcon.className = 'fas fa-folder-open ml-2 text-blue-300 text-sm';
+                    const subName = document.createElement('span');
+                    subName.className = 'text-gray-600 text-sm';
+                    subName.textContent = subCat.name;
+                    subContent.appendChild(subIcon);
+                    subContent.appendChild(subName);
+                    const subCount = document.createElement('span');
+                    subCount.className = 'text-gray-400 text-xs bg-gray-100 px-2 py-1 rounded-full';
+                    subCount.textContent = `${subCat.product_count || 0}`;
+                    subDiv.appendChild(subContent);
+                    subDiv.appendChild(subCount);
+                    subDiv.onclick = () => loadProducts(subCat.id);
+                    subLi.appendChild(subDiv);
+                    subUl.appendChild(subLi);
+                }
+                categoryDiv.onclick = (e) => {
+                    e.stopPropagation();
+                    const isOpen = subUl.classList.contains('hidden');
+                    subUl.classList.toggle('hidden', !isOpen);
+                    toggleIcon.style.transform = isOpen ? 'rotate(-90deg)' : 'rotate(0deg)';
+                    if (isOpen) {
+                        currentCategoriesState.breadcrumb.push({ id: category.id, name: category.name });
+                        updateBreadcrumb();
+                    }
+                };
+            }
+            container.appendChild(li);
+        }
+    }
+
+    async function getTotalProductsCount() {
+        try {
+            const response = await fetch('http://127.0.0.1:8000/products_api/product-count/');
+            if (!response.ok) throw new Error('Error loading products count');
+            const data = await response.json();
+            return data.count || 0;
+        } catch (error) {
+            console.error('Error:', error);
+            return 0;
+        }
+    }
+
+
+// تابع برای به‌روزرسانی نان‌خرده‌ها
+function updateBreadcrumb() {
+    const breadcrumbContainer = document.getElementById('category-breadcrumb');
+    breadcrumbContainer.innerHTML = '';
+    const allProductsCrumb = document.createElement('button');
+    allProductsCrumb.className = 'text-blue-600 hover:text-blue-800 flex items-center text-sm';
+    allProductsCrumb.innerHTML = '<i class="fas fa-home ml-1"></i> {% trans "All Products" %}';
+    allProductsCrumb.onclick = () => {
+        currentCategoriesState.breadcrumb = [];
+        updateBreadcrumb();
+        loadMainCategories();
+        loadProducts('all');
+    };
+    breadcrumbContainer.appendChild(allProductsCrumb);
+    currentCategoriesState.breadcrumb.forEach((item, index) => {
+        const separator = document.createElement('span');
+        separator.className = 'text-gray-400 mx-1';
+        separator.innerHTML = '<i class="fas fa-chevron-left text-xs"></i>';
+        breadcrumbContainer.appendChild(separator);
+        const crumb = document.createElement('button');
+        crumb.className = 'text-blue-600 hover:text-blue-800 text-sm';
+        crumb.textContent = item.name;
+        crumb.onclick = () => {
+            currentCategoriesState.breadcrumb = currentCategoriesState.breadcrumb.slice(0, index + 1);
+            updateBreadcrumb();
+            loadSubCategories(
+                currentCategoriesState.breadcrumb[index].id,
+                currentCategoriesState.breadcrumb[index].name
+            );
+        };
+        breadcrumbContainer.appendChild(crumb);
+    });
+}
+
+// تابع برای بارگذاری محصولات
+async function loadProducts(categoryId) {
+    document.getElementById('loading-spinner').classList.remove('hidden');
+    document.getElementById('no-products').classList.add('hidden');
+    const productsContainer = document.getElementById('products-container');
+    productsContainer.innerHTML = '';
+    let apiUrl;
+    if (categoryId === 'all') {
+        apiUrl = 'http://127.0.0.1:8000/products_api/product/';
+    } else {
+        apiUrl = `http://127.0.0.1:8000/products_api/productsByCategory/${categoryId}/`;
+    }
+    try {
+        const response = await fetch(apiUrl);
+        if (!response.ok) throw new Error('{% trans "Error loading products" %}');
+        const products = await response.json();
+        if (products.length > 0) {
+            products.forEach(product => {
+                const productCard = document.createElement('div');
+                productCard.className = 'bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition duration-300';
+                let imagesHtml = '';
+                if (product.product_images && product.product_images.length > 0) {
+                    imagesHtml = `<img src="${product.product_images[0]}" alt="${product.name}" class="w-full h-48 object-cover">`;
+                }
+                let discountHtml = '';
+                if (product.discount) {
+                    discountHtml = `<span class="bg-red-500 text-white text-xs px-2 py-1 rounded">${product.discount}%</span>`;
+                }
+                const quantity = cartQuantities[product.id] || 0;
+                let buttonHtml = '';
+                if (quantity === 0) {
+                    buttonHtml = `
+                        <div class="cart-control-btn flex items-center justify-center w-full py-2 px-4 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-lg transition-all duration-300 ease-in-out">
+                            <i class="fas fa-plus"></i>
+                        </div>
+                    `;
+                } else {
+                    buttonHtml = `
+                        <div class="cart-control-btn flex items-center justify-between w-full py-2 px-4 bg-red-600 text-white rounded-lg transition-all duration-300 ease-in-out">
+                            <button class="px-2 bg-transparent border-none outline-none cursor-pointer" onclick="decreaseOrRemove(${product.id}, this.closest('.cart-control'))">
+                                ${quantity === 1 ? '<i class="fas fa-trash"></i>' : '<i class="fas fa-minus"></i>'}
+                            </button>
+                            <span class="font-bold min-w-[20px] text-center">${quantity}</span>
+                            <button class="px-2 bg-transparent border-none outline-none cursor-pointer" onclick="addToCart(${product.id}, this.closest('.cart-control'))">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                        </div>
+                    `;
+                }
+                productCard.innerHTML = `
+                    <a href="/product_detail/${product.id}">
+                        ${imagesHtml}
+                        <div class="p-4">
+                            <h3 class="text-lg font-semibold text-gray-800">${product.name}</h3>
+                            <p class="text-gray-700 text-sm">${product.brand || '{% trans "No Brand" %}'}</p>
+                            <div class="flex justify-between items-center mt-2">
+                                <span class="text-lg font-bold text-gray-900">${product.price.toLocaleString()} {% trans "Toman" %}</span>
+                                ${discountHtml}
+                            </div>
+                            <p class="text-gray-600 text-xs mt-1">{% trans "Stock" %}: ${product.stock_remaining}</p>
+                            <div class="mt-2 flex items-center">
+                                <span class="text-yellow-500">★ ${product.rating || "0"}</span>
+                                <span class="text-gray-500 text-xs mr-2">(${product.comments || 0} {% trans "reviews" %})</span>
+                            </div>
+                        </div>
+                    </a>
+                    <div class="px-4 pb-4">
+                        <div class="cart-control flex items-center justify-between border-t pt-3">
+                            ${buttonHtml}
+                        </div>
+                    </div>
+                `;
+                if (quantity === 0) {
+                    productCard.querySelector('.cart-control-btn').onclick = () => addToCart(product.id, productCard.querySelector('.cart-control'));
+                }
+                productsContainer.appendChild(productCard);
+            });
+        } else {
+            document.getElementById('no-products').classList.remove('hidden');
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        document.getElementById('no-products').classList.remove('hidden');
+        document.getElementById('no-products').innerHTML = '<p class="text-red-500">{% trans "Error loading products" %}</p>';
+    } finally {
+        document.getElementById('loading-spinner').classList.add('hidden');
+    }
+}
+
+// تابع برای افزودن به سبد خرید
+async function addToCart(productId, event) {
+    // جلوگیری از انتشار رویداد
+    event.stopPropagation();
+    
+    // پیدا کردن المنت کنترل والد
+    const controlElement = event.currentTarget.closest('.cart-control');
+    if (!controlElement) {
+        console.error('Control element not found');
+        return;
+    }
+    
+    const controlBtn = controlElement.querySelector('.cart-control-btn');
+    if (!controlBtn) {
+        console.error('Cart control button not found');
+        return;
+    }
+
+    try {
+        // نمایش اسپینر در حین انجام عملیات
+        controlBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        controlBtn.classList.remove('bg-blue-100', 'hover:bg-blue-200', 'text-blue-800');
+        controlBtn.classList.add('bg-gray-200', 'text-gray-600');
+
+        const csrfToken = getCookie('csrftoken');
+        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify({
+                product_id: productId,
+                quantity: 1
+            }),
+            credentials: 'include'
+        });
+
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.error || '{% trans "Error adding to cart" %}');
+        }
+
+        const data = await response.json();
+        cartQuantities[productId] = data.item && data.item.quantity ? data.item.quantity : (cartQuantities[productId] || 0) + 1;
+
+        // به‌روزرسانی ظاهر دکمه
+        controlBtn.classList.remove('bg-gray-200', 'text-gray-600');
+        controlBtn.classList.add('bg-red-600', 'text-white');
+        controlBtn.innerHTML = `
+            <button class="px-2" onclick="decreaseOrRemove(${productId}, event)">
+                ${cartQuantities[productId] === 1 ? '<i class="fas fa-trash"></i>' : '<i class="fas fa-minus"></i>'}
+            </button>
+            <span class="font-bold min-w-[20px] text-center">${cartQuantities[productId]}</span>
+            <button class="px-2" onclick="addToCart(${productId}, event)">
+                <i class="fas fa-plus"></i>
+            </button>
+        `;
+
+        updateCartCount();
+        await loadCartItems();
+    } catch (error) {
+        console.error('Error:', error);
+        controlBtn.classList.remove('bg-gray-200', 'text-gray-600');
+        controlBtn.classList.add('bg-red-100', 'text-red-800');
+        controlBtn.innerHTML = '<i class="fas fa-times"></i>';
+        setTimeout(() => {
+            controlBtn.classList.remove('bg-red-100', 'text-red-800');
+            controlBtn.classList.add('bg-blue-100', 'hover:bg-blue-200', 'text-blue-800');
+            controlBtn.innerHTML = '<i class="fas fa-plus"></i>';
+            controlBtn.onclick = (e) => addToCart(productId, e);
+        }, 2000);
+    }
+}
+
+// تابع برای کاهش یا حذف محصول - نسخه اصلاح شده
+async function decreaseOrRemove(productId, event) {
+    event.stopPropagation();
+    
+    const controlElement = event.currentTarget.closest('.cart-control');
+    if (!controlElement) {
+        console.error('Control element not found');
+        return;
+    }
+    
+    const controlBtn = controlElement.querySelector('.cart-control-btn');
+    if (!controlBtn) {
+        console.error('Cart control button not found');
+        return;
+    }
+
+    const currentQuantity = cartQuantities[productId] || 0;
+    if (currentQuantity <= 0) return;
+
+    try {
+        controlBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        controlBtn.classList.remove('bg-red-600', 'text-white');
+        controlBtn.classList.add('bg-gray-200', 'text-gray-600');
+
+        const csrfToken = getCookie('csrftoken');
+        let response;
+        
+        if (currentQuantity === 1) {
+            // حذف محصول
+            response = await fetchWithAuth(`http://127.0.0.1:8000/orders_api/cart/${productId}/`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRFToken': csrfToken
+                },
+                credentials: 'include'
+            });
+            if (!response.ok) throw new Error('{% trans "Error removing item" %}');
+            cartQuantities[productId] = 0;
+            
+            // بازگشت به حالت اولیه
+            controlBtn.classList.remove('bg-gray-200', 'text-gray-600');
+            controlBtn.classList.add('bg-blue-100', 'hover:bg-blue-200', 'text-blue-800');
+            controlBtn.innerHTML = '<i class="fas fa-plus"></i>';
+            controlBtn.onclick = (e) => addToCart(productId, e);
+        } else {
+            // کاهش تعداد
+            response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    product_id: productId,
+                    quantity: -1
+                }),
+                credentials: 'include'
+            });
+            if (!response.ok) throw new Error('{% trans "Error decreasing quantity" %}');
+            const data = await response.json();
+            cartQuantities[productId] = data.item && data.item.quantity ? data.item.quantity : currentQuantity - 1;
+            
+            // به‌روزرسانی ظاهر دکمه
+            controlBtn.classList.remove('bg-gray-200', 'text-gray-600');
+            controlBtn.classList.add('bg-red-600', 'text-white');
+            controlBtn.innerHTML = `
+                <button class="px-2" onclick="decreaseOrRemove(${productId}, event)">
+                    ${cartQuantities[productId] === 1 ? '<i class="fas fa-trash"></i>' : '<i class="fas fa-minus"></i>'}
+                </button>
+                <span class="font-bold min-w-[20px] text-center">${cartQuantities[productId]}</span>
+                <button class="px-2" onclick="addToCart(${productId}, event)">
+                    <i class="fas fa-plus"></i>
+                </button>
+            `;
+        }
+
+        updateCartCount();
+        await loadCartItems();
+    } catch (error) {
+        console.error('Error:', error);
+        controlBtn.classList.remove('bg-gray-200', 'text-gray-600');
+        controlBtn.classList.add('bg-red-100', 'text-red-800');
+        controlBtn.innerHTML = '<i class="fas fa-times"></i>';
+        setTimeout(() => {
+            controlBtn.classList.remove('bg-red-100', 'text-red-800');
+            controlBtn.classList.add('bg-red-600', 'text-white');
+            controlBtn.innerHTML = `
+                <button class="px-2" onclick="decreaseOrRemove(${productId}, event)">
+                    ${cartQuantities[productId] === 1 ? '<i class="fas fa-trash"></i>' : '<i class="fas fa-minus"></i>'}
+                </button>
+                <span class="font-bold min-w-[20px] text-center">${cartQuantities[productId]}</span>
+                <button class="px-2" onclick="addToCart(${productId}, event)">
+                    <i class="fas fa-plus"></i>
+                </button>
+            `;
+        }, 2000);
+    }
+}
+
+// تابع برای بارگذاری آیتم‌های سبد خرید
+async function loadCartItems() {
+    const cartItemsContainer = document.getElementById('cart-items');
+    const cartTotalContainer = document.getElementById('cart-total');
+    cartItemsContainer.innerHTML = '';
+    cartTotalContainer.innerHTML = '';
+
+    try {
+        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            headers: {},
+            credentials: 'include'
+        });
+
+        if (!response.ok) throw new Error('{% trans "Error loading cart" %}');
+        const cart = await response.json();
+        console.log('Load Cart Items - Cart Data:', cart); // لاگ برای دیباگ
+
+        // به‌روزرسانی cartQuantities با داده‌های سبد خرید
+        cartQuantities = {};
+        cart.items.forEach(item => {
+            cartQuantities[item.product_id] = item.quantity;
+        });
+
+        // به‌روزرسانی کارت‌های محصول در صفحه
+        const productCards = document.querySelectorAll('.cart-control');
+        productCards.forEach(card => {
+            const controlBtn = card.querySelector('.cart-control-btn');
+            if (!controlBtn) {
+                console.warn('Cart control button not found in card:', card); // لاگ برای دیباگ
+                return;
+            }
+
+            let productId;
+            try {
+                productId = controlBtn.getAttribute('data-product-id') ||
+                    (card.querySelector('button[onclick]')?.getAttribute('onclick')?.match(/\d+/)?.[0]);
+                if (!productId) {
+                    console.warn('Product ID not found in card:', card); // لاگ برای دیباگ
+                    return;
+                }
+            } catch (error) {
+                console.warn('Error extracting product ID:', error, card); // لاگ برای دیباگ
+                return;
+            }
+
+            const quantity = cartQuantities[productId] || 0;
+            if (quantity > 0) {
+                controlBtn.classList.remove('bg-blue-100', 'hover:bg-blue-200', 'text-blue-800');
+                controlBtn.classList.add('bg-red-600', 'text-white', 'flex', 'items-center', 'justify-between', 'transition-all', 'duration-300', 'ease-in-out');
+                controlBtn.innerHTML = `
+                    <button class="px-2 bg-transparent border-none outline-none cursor-pointer" onclick="decreaseOrRemove(${productId}, this.closest('.cart-control'))">
+                        ${quantity === 1 ? '<i class="fas fa-trash"></i>' : '<i class="fas fa-minus"></i>'}
+                    </button>
+                    <span class="font-bold min-w-[20px] text-center">${quantity}</span>
+                    <button class="px-2 bg-transparent border-none outline-none cursor-pointer" onclick="addToCart(${productId}, this.closest('.cart-control'))">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                `;
+                controlBtn.onclick = null;
+            } else {
+                controlBtn.classList.remove('bg-red-600', 'text-white');
+                controlBtn.classList.add('bg-blue-100', 'hover:bg-blue-200', 'text-blue-800', 'flex', 'items-center', 'justify-center', 'transition-all', 'duration-300', 'ease-in-out');
+                controlBtn.innerHTML = '<i class="fas fa-plus"></i>';
+                controlBtn.onclick = () => addToCart(productId, card);
+            }
+        });
+
+        if (cart.items.length > 0) {
+            cart.items.forEach(item => {
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'flex items-center justify-between p-4 bg-gray-50 rounded-lg';
+                itemDiv.innerHTML = `
+                    <div class="flex items-center">
+                        <img src="${item.product.product_images[0] || ''}" alt="${item.product.name}" class="w-16 h-16 object-cover rounded mr-4">
+                        <div>
+                            <h3 class="text-lg font-semibold">${item.product.name}</h3>
+                            <p class="text-gray-600">{% trans "Price" %}: ${item.product.price.toLocaleString()} {% trans "Toman" %}</p>
+                            <p class="text-gray-600">{% trans "Quantity" %}: ${item.quantity}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center">
+                        <span class="text-lg font-bold">${item.total_price.toLocaleString()} {% trans "Toman" %}</span>
+                        <button onclick="removeFromCart(${item.product_id}, this)" class="ml-4 text-red-600 hover:text-red-800">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                `;
+                cartItemsContainer.appendChild(itemDiv);
+            });
+            cartTotalContainer.innerHTML = `{% trans "Total" %}: ${cart.total.toLocaleString()} {% trans "Toman" %}`;
+        } else {
+            cartItemsContainer.innerHTML = '<p class="text-gray-500">{% trans "Your cart is empty." %}</p>';
+        }
+    } catch (error) {
+        console.error('Load Cart Items - Error:', error);
+        cartItemsContainer.innerHTML = '<p class="text-red-500">{% trans "Error loading cart" %}</p>';
+    }
+}
+
+// تابع برای حذف آیتم از سبد خرید
+async function removeFromCart(productId, buttonElement) {
+    try {
+        buttonElement.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        buttonElement.disabled = true;
+        const csrfToken = getCookie('csrftoken');
+        const response = await fetchWithAuth(`http://127.0.0.1:8000/orders_api/cart/${productId}/`, {
+            method: 'DELETE',
+            headers: {
+                'X-CSRFToken': csrfToken
+            },
+            credentials: 'include'
+        });
+
+        if (!response.ok) throw new Error('{% trans "Error removing item" %}');
+        cartQuantities[productId] = 0;
+        updateCartCount();
+        await loadCartItems();
+    } catch (error) {
+        console.error('Error:', error);
+        buttonElement.innerHTML = '<i class="fas fa-trash"></i>';
+        buttonElement.disabled = false;
+    }
+}
+
+// تابع برای به‌روزرسانی تعداد آیتم‌های سبد خرید
+async function updateCartCount() {
+    try {
+        const cartCountElement = document.getElementById('cart-count');
+        if (!cartCountElement) {
+            console.warn('Cart count element not found');
+            return;
+        }
+        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            headers: {},
+            credentials: 'include'
+        });
+
+        if (!response.ok) {
+            cartCountElement.textContent = '0';
+            return;
+        }
+
+        const cart = await response.json();
+        cartCountElement.textContent = cart.items_count || '0';
+    } catch (error) {
+        console.error('Error updating cart count:', error);
+        const cartCountElement = document.getElementById('cart-count');
+        if (cartCountElement) {
+            cartCountElement.textContent = '0';
+        }
+    }
+}
+
+// تابع برای مدیریت تب‌ها
+function setupTabs() {
+    const productsTab = document.getElementById('products-tab');
+    const cartTab = document.getElementById('cart-tab');
+    const checkoutTab = document.getElementById('checkout-tab');
+    const productsContainer = document.getElementById('products-container');
+    const cartContainer = document.getElementById('cart-container');
+    const checkoutContainer = document.getElementById('checkout-container');
+
+    productsTab.addEventListener('click', () => {
+        productsTab.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+        cartTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+        checkoutTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+        productsContainer.classList.remove('hidden');
+        cartContainer.classList.add('hidden');
+        checkoutContainer.classList.add('hidden');
+        loadProducts(currentCategoriesState.currentCategory || 'all');
+    });
+
+    cartTab.addEventListener('click', () => {
+        cartTab.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+        productsTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+        checkoutTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+        cartContainer.classList.remove('hidden');
+        productsContainer.classList.add('hidden');
+        checkoutContainer.classList.add('hidden');
+        loadCartItems();
+    });
+
+    checkoutTab.addEventListener('click', () => {
+        if (!localStorage.getItem('access_token')) {
+            showLoginModal();
+            return;
+        }
+        checkoutTab.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+        productsTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+        cartTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+        checkoutContainer.classList.remove('hidden');
+        productsContainer.classList.add('hidden');
+        cartContainer.classList.add('hidden');
+        loadAddresses();
+    });
+
+    document.getElementById('proceed-to-checkout').addEventListener('click', () => {
+        if (!localStorage.getItem('access_token')) {
+            showLoginModal();
+            return;
+        }
+        checkoutTab.click();
+    });
+}
+
+// تابع برای نمایش مودال ورود
+function showLoginModal() {
+    document.getElementById('login-modal').classList.remove('hidden');
+}
+
+// تابع برای بستن مودال ورود
+document.getElementById('close-login-modal').addEventListener('click', () => {
+    document.getElementById('login-modal').classList.add('hidden');
+    document.getElementById('login-error').classList.add('hidden');
+});
+
+// تابع برای ورود کاربر
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    const errorContainer = document.getElementById('login-error');
+
+    try {
+        const response = await fetch('http://127.0.0.1:8000/api/token/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ username, password })
+        });
+
+        if (!response.ok) throw new Error('{% trans "Invalid credentials" %}');
+        const data = await response.json();
+        localStorage.setItem('access_token', data.access);
+        localStorage.setItem('refresh_token', data.refresh);
+
+        const cartResponse = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            headers: {},
+            credentials: 'include'
+        });
+        if (cartResponse.ok) {
+            const cart = await cartResponse.json();
+            const csrfToken = getCookie('csrftoken');
+            for (const item of cart.items) {
+                await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
+                    },
+                    body: JSON.stringify({
+                        product_id: item.product_id,
+                        quantity: item.quantity
+                    }),
+                    credentials: 'include'
+                });
+            }
+        }
+
+        document.getElementById('login-modal').classList.add('hidden');
+        updateCartCount();
+        await loadCartItems();
+        loadAddresses();
+        document.getElementById('checkout-tab').click();
+    } catch (error) {
+        console.error('Error:', error);
+        errorContainer.textContent = error.message;
+        errorContainer.classList.remove('hidden');
+    }
+});
+
+// تابع برای بارگذاری آدرس‌ها
+async function loadAddresses() {
+    const addressSelect = document.getElementById('address-select');
+    addressSelect.innerHTML = '<option value="">{% trans "Select an address" %}</option>';
+    try {
+        const response = await fetchWithAuth('http://127.0.0.1:8000/accounts_api/addresses/', {
+            headers: {}
+        });
+
+        if (!response.ok) throw new Error('{% trans "Error loading addresses" %}');
+        const addresses = await response.json();
+        addresses.forEach(address => {
+            const option = document.createElement('option');
+            option.value = address.id;
+            option.textContent = `${address.province}, ${address.city}, ${address.zip_code}`;
+            addressSelect.appendChild(option);
+        });
+    } catch (error) {
+        console.error('Error:', error);
+        addressSelect.innerHTML = '<option value="">{% trans "No addresses available" %}</option>';
+    }
+}
+
+// تابع برای مدیریت فرم آدرس جدید
+document.getElementById('add-new-address').addEventListener('click', () => {
+    const newAddressForm = document.getElementById('new-address-form');
+    newAddressForm.classList.toggle('hidden');
+});
+
+// تابع برای ثبت سفارش
+document.getElementById('checkout-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const addressId = document.getElementById('address-select').value;
+    const newProvince = document.getElementById('new-province').value;
+    const newCity = document.getElementById('new-city').value;
+    const newZipCode = document.getElementById('new-zip-code').value;
+    const discountCode = document.getElementById('discount-code').value;
+    const csrfToken = getCookie('csrftoken');
+
+    const cartItems = [];
+    try {
+        const cartResponse = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            headers: {},
+            credentials: 'include'
+        });
+        if (cartResponse.ok) {
+            const cart = await cartResponse.json();
+            cart.items.forEach(item => {
+                cartItems.push({
+                    product_id: item.product_id,
+                    quantity: item.quantity
+                });
+            });
+        }
+    } catch (error) {
+        console.error('Error:', error);
+    }
+
+    const payload = {
+        address_id: addressId || null,
+        new_address: newProvince && newCity && newZipCode ? {
+            province: newProvince,
+            city: newCity,
+            zip_code: newZipCode
+        } : null,
+        discount_code: discountCode || null,
+        cart_items: cartItems
+    };
+
+    try {
+        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/checkout/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify(payload),
+            credentials: 'include'
+        });
+
+        if (!response.ok) throw new Error('{% trans "Error placing order" %}');
+        const data = await response.json();
+        alert('{% trans "Order placed successfully!" %}');
+        updateCartCount();
+        await loadCartItems();
+        document.getElementById('products-tab').click();
+    } catch (error) {
+        console.error('Error:', error);
+        alert(error.message);
+    }
+});
+
+// تابع کمکی برای دریافت کوکی
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+// بارگذاری اولیه
+document.addEventListener('DOMContentLoaded', () => {
+    loadMainCategories();
+    loadProducts('all');
+    updateCartCount();
+    setupTabs();
+});
+</script>
+{% endblock main %}
+{% include 'footer.html' %}

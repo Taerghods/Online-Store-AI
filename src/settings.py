@@ -234,3 +234,8 @@ CELERY_RESULT_SERIALIZER = 'json'
 # celery -A src worker -l info     تسک های @shared_task دار
 # celery -A src beat -l info       تسک های time دار
 # celery -A src worker -B -l info      اجرای همزمان worker و beat
+
+
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'

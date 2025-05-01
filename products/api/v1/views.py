@@ -1,6 +1,7 @@
 from rest_framework import viewsets, filters, generics
 from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.views import APIView
 from rest_framework_word_filter.filter import FullWordSearchFilter
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -73,3 +74,9 @@ class ProductByCategoryViewSet(viewsets.ReadOnlyModelViewSet):
             except Category.DoesNotExist:
                 return Product.objects.none()
         return Product.objects.filter(is_deleted=False).select_related('category').prefetch_related('comment_set', 'discount')
+
+
+class ProductCountView(APIView):
+    def get(self, request):
+        count = Product.objects.count()
+        return Response({'count': count})

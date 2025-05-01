@@ -12,4 +12,5 @@ router.register(r'productsByCategory/(?P<category_id>\d+)', ProductByCategoryVie
 
 urlpatterns = [
     path('', include(router.urls)),
+    path('product-count/', ProductCountView.as_view(), name='product-count'),
 ]
