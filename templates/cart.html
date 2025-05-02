@@ -1,53 +1,138 @@
-<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>سبد خرید</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                fontFamily: {
-                    sans: ['Vazir', 'Tahoma', 'sans-serif'],
-                },
-            }
-        }
-    </script>
-    <style type="text/tailwindcss">
-        @layer utilities {
-            .text-direction-ltr {
-                direction: ltr;
-            }
-        }
-    </style>
-</head>
-<body class="bg-gray-50">
-    <div class="container mx-auto px-4 py-8">
-        <h1 class="text-2xl font-bold text-gray-800 mb-6">سبد خرید شما</h1>
+<!-- cart.html -->
+{% extends 'base.html' %}
+{% load static %}
 
-        <div class="bg-white rounded-lg shadow-md overflow-hidden">
-            <div id="cart-items" class="divide-y divide-gray-200">
-                <div class="p-8 text-center text-gray-500">در حال بارگذاری سبد خرید...</div>
+{% block content %}
+<div class="container mx-auto px-4 py-8" id="cart-app">
+    <h1 class="text-2xl font-bold mb-6">سبد خرید شما</h1>
+
+    <div v-if="loading" class="text-center py-8">
+        <div class="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mx-auto"></div>
+    </div>
+
+    <div v-else>
+        <div v-if="cart.items.length === 0" class="bg-white rounded-lg shadow p-6 text-center">
+            <p class="text-gray-600 mb-4">سبد خرید شما خالی است</p>
+            <a href="{% url 'product_list' %}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition">
+                بازگشت به فروشگاه
+            </a>
+        </div>
+
+        <div v-else class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2">
+                <div class="bg-white rounded-lg shadow overflow-hidden">
+                    <div v-for="item in cart.items" :key="item.id" class="p-4 border-b flex">
+                        <div class="w-24 h-24 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
+                            <img :src="item.product.image" :alt="item.product.name" class="w-full h-full object-cover">
+                        </div>
+                        <div class="flex-grow px-4">
+                            <h3 class="font-semibold text-lg">${item.product.name}</h3>
+                            <p class="text-gray-600">${item.product.price.toLocaleString()} تومان</p>
+                        </div>
+                        <div class="flex items-center">
+                            <button @click="updateQuantity(item, -1)"
+                                    class="w-8 h-8 flex items-center justify-center bg-gray-200 rounded hover:bg-gray-300">
+                                -
+                            </button>
+                            <span class="px-4">${item.quantity}</span>
+                            <button @click="updateQuantity(item, 1)"
+                                    class="w-8 h-8 flex items-center justify-center bg-gray-200 rounded hover:bg-gray-300">
+                                +
+                            </button>
+                        </div>
+                        <div class="ml-6 flex flex-col items-end">
+                            <p class="font-semibold">${(item.product.price * item.quantity).toLocaleString()} تومان</p>
+                            <button @click="removeItem(item)" class="text-red-500 mt-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <div class="p-6 bg-gray-50 border-t border-gray-200">
-                <h3 class="text-lg font-semibold text-gray-800 mb-4">خلاصه سفارش</h3>
-                <div class="flex justify-between mb-2">
-                    <span class="text-gray-600">تعداد کل:</span>
-                    <span id="total-quantity" class="font-medium">0</span>
+            <div class="lg:col-span-1">
+                <div class="bg-white rounded-lg shadow p-6">
+                    <h3 class="font-semibold text-lg mb-4">خلاصه سفارش</h3>
+                    <div class="space-y-4">
+                        <div class="flex justify-between">
+                            <span>جمع کل:</span>
+                            <span>${cart.total.toLocaleString()} تومان</span>
+                        </div>
+                        <button @click="checkout" class="w-full bg-green-600 text-white py-2 rounded hover:bg-green-700 transition">
+                            پرداخت
+                        </button>
+                    </div>
                 </div>
-                <div class="flex justify-between mb-4">
-                    <span class="text-gray-600">مبلغ کل:</span>
-                    <span id="total-price" class="font-medium text-green-600">0 تومان</span>
-                </div>
-                <button id="checkout-btn" class="w-full bg-green-600 hover:bg-green-700 text-white py-3 px-4 rounded-lg font-medium transition duration-200">
-                    تکمیل سفارش
-                </button>
             </div>
         </div>
     </div>
+</div>
 
-    <script src="app.js"></script>
-</body>
-</html>
+<script src="https://cdn.jsdelivr.net/npm/vue@3.2.31/dist/vue.global.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+<script>
+    const { createApp, ref, onMounted } = Vue;
+
+    createApp({
+        setup() {
+            const cart = ref({ items: [], total: 0 });
+            const loading = ref(true);
+
+            const fetchCart = async () => {
+                try {
+                    const response = await axios.get('/api/cart/');
+                    cart.value = response.data;
+                } catch (error) {
+                    console.error('Error fetching cart:', error);
+                } finally {
+                    loading.value = false;
+                }
+            };
+
+            const updateQuantity = async (item, change) => {
+                const newQuantity = item.quantity + change;
+
+                if (newQuantity < 1) {
+                    return;
+                }
+
+                try {
+                    await axios.patch(`/api/cart/items/${item.id}/`, {
+                        quantity: newQuantity
+                    });
+                    item.quantity = newQuantity;
+                    await fetchCart(); // Refresh cart total
+                } catch (error) {
+                    console.error('Error updating quantity:', error);
+                }
+            };
+
+            const removeItem = async (item) => {
+                try {
+                    await axios.delete(`/api/cart/items/${item.id}/`);
+                    await fetchCart();
+                } catch (error) {
+                    console.error('Error removing item:', error);
+                }
+            };
+
+            const checkout = () => {
+                // Implement checkout logic
+                alert('پرداخت با موفقیت انجام شد!');
+            };
+
+            onMounted(fetchCart);
+
+            return {
+                cart,
+                loading,
+                updateQuantity,
+                removeItem,
+                checkout
+            };
+        }
+    }).mount('#cart-app');
+</script>
+{% endblock %}

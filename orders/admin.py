@@ -19,15 +19,14 @@ class DiscountCodeAdmin(ManagerOnlyAdmin):
     is_valid.short_description = _('معتبر')
 
 
-@admin.register(CartItem)
-class CartItemAdmin(OperatorOnlyAdmin):
-    list_display = ('user', 'product', 'quantity')
-    search_fields = ('user.username', 'product.name', 'quantity',)
+@admin.register(Cart)
+class CartAdmin(OperatorOnlyAdmin):
+    list_display = ('product', 'user', 'quantity', 'total_price')
 
 
 @admin.register(Order)
 class OrderAdmin(OperatorOnlyAdmin):
-    list_display = ('user', 'address', 'status_buy', 'status_payment', 'created_at')
+    list_display = ('user', 'status_buy', 'status_payment', 'created_at')
     list_filter = ('created_at',)
     search_fields = ('user.username', 'receipt.created_at', 'status_buy', 'status_payment', 'created_at')
     ordering = ('-created_at',)
@@ -35,8 +34,8 @@ class OrderAdmin(OperatorOnlyAdmin):
 
 @admin.register(OrderItem)
 class OrderItemAdmin(OperatorOnlyAdmin):
-    list_display = ('order', 'product', 'quantity', 'price_with_discount', 'created_at')
-    search_fields = ('order.user.username', 'product.name', 'quantity', 'price_with_discount',)
+    list_display = ('order', 'product', 'quantity', 'discounted_price', 'created_at')
+    search_fields = ('order.user.username', 'product.name', 'quantity', 'discounted_price',)
 
 
 @admin.register(Receipt)

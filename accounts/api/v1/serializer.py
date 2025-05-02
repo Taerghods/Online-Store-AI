@@ -1,6 +1,7 @@
 from django.contrib.auth import authenticate
 from accounts.models import *
 from rest_framework import serializers
+from django.utils.translation import gettext_lazy as _
 from rest_framework_simplejwt.tokens import RefreshToken
 from ...otp_redis import *
 
@@ -222,3 +223,25 @@ class AddressSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             'user': {'read_only': True}
         }
+
+    def validate(self, data):
+        user = self.context.get('request').user  # گرفتن کاربر از request
+
+        # اگر ID آدرس وجود نداشت (آدرس جدید است)، چک می‌کنیم
+        if not self.instance:
+            existing_address = Address.objects.filter(
+                user=user,
+                province__iexact=data['province'],
+                city__iexact=data['city'],
+                street__iexact=data['street'],
+                zip_code=data['zip_code']
+            ).exists()
+            if existing_address:
+                raise serializers.ValidationError("You have already added this address.")
+
+        return data
+
+    def validate_zip_code(self, value):
+        if not value.isdigit():
+            raise serializers.ValidationError(_("کد پستی باید عددی باشد."))
+        return value

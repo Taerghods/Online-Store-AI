@@ -18,6 +18,11 @@ app.conf.beat_schedule = {
     },
     'delete-inactive-users': {
         'task': 'products.tasks.delete_inactive_users',
-        'schedule': crontab(hour=0, minute=0),  # Run daily at midnight
+        'schedule': crontab(hour=0, minute=0),
+    },
+    'clean-old-carts-every-day': {
+        'task': 'orders.tasks.clean_old_carts',
+        'schedule': crontab(hour=0, minute=0),
     },
 }
+

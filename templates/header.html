@@ -22,7 +22,7 @@
 
       <nav class="hidden md:flex space-x-8 items-center lg:space-x-14">
         <i class="fas fa-home text-xl" onclick="window.location.href='/'"></i>
-        <i class="fas fa-shopping-cart text-xl cursor-pointer" onclick="window.location.href='/order'"></i>
+        <i class="fas fa-shopping-cart text-xl cursor-pointer" onclick="window.location.href='/test'"></i><span id="cart-count">0</span>
 
           {% if user.is_authenticated %}
             <div class="flex items-center space-x-2">
@@ -134,30 +134,36 @@
     // تابع برای دریافت اطلاعات کاربر
     async function fetchUserData() {
         try {
-            const token = localStorage.getItem('access_token');
-            const response = await fetch('http://127.0.0.1:8000/accounts_api/user/', {
+            const response = await fetchWithAuth('http://127.0.0.1:8000/accounts_api/user/', {
                 headers: {
-                    'Authorization': `Bearer ${token}`
+                    'Content-Type': 'application/json'
                 }
             });
-
             if (response.ok) {
                 const userData = await response.json();
                 updateHeader(userData);
+            } else {
+                updateHeader(null); // حالت پیش‌فرض برای کاربر وارد نشده
             }
         } catch (error) {
             console.error('Error fetching user data:', error);
+            updateHeader(null); // حالت پیش‌فرض در صورت خطا
         }
     }
 
     // تابع برای آپدیت هدر
-    function updateHeader() {
+    function updateHeader(userData) {
         const authSection = document.querySelector('nav .flex.items-center.space-x-2');
-        if (authSection) {
+        if (!authSection) {
+            console.warn('Auth section not found in DOM');
+            return;
+        }
+
+        if (userData && userData.username) {
             authSection.innerHTML = `
-                <span class="text-gray-700 font-medium">Hi ${user.username}!</span>
-                <i class="fas fa-user-circle text-xl" onclick="window.location.href='/panel_customer'"></i>
-                <i class="fas fa-sign-out-alt text-xl" onclick="SignOut()"></i>
+                <span class="text-gray-700 font-medium">Hi ${userData.username}!</span>
+                <i class="fas fa-user-circle text-xl cursor-pointer" onclick="window.location.href='/panel_customer'"></i>
+                <i class="fas fa-sign-out-alt text-xl cursor-pointer" onclick="SignOut()"></i>
             `;
         }
     }

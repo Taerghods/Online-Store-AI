@@ -6,7 +6,7 @@ from django.db import models
 from core.models import TimeMixin
 
 
-class Category(models.Model):
+class Category(TimeMixin):
     class Meta:
         verbose_name = "دسته‌بندی"
         verbose_name_plural = "دسته‌بندی‌ها"
@@ -67,7 +67,7 @@ class Product(TimeMixin):
         return f"{self.name} ({self.brand})"
 
 
-class Image(models.Model):
+class Image(TimeMixin):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, verbose_name=_("محصول"))
     product_image = models.ImageField(upload_to='image_product', verbose_name=_("عکس های محصول"))
 

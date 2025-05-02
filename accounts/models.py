@@ -2,6 +2,7 @@ from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from core.models import TimeMixin
 
 
 class CustomUserManager(BaseUserManager):
@@ -46,7 +47,8 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
 
     username = models.CharField(max_length=255, unique=True, verbose_name=_("نام"))
-    tell = models.CharField(max_length=11, unique=True, blank=True, null=True, verbose_name=_("تلفن"))
+    # tell = models.CharField(max_length=13, validators=[iran_phone_regex], unique=True, blank=True, null=True, verbose_name=_("تلفن"))
+    tell = models.CharField(max_length=13, unique=True, blank=True, null=True, verbose_name=_("تلفن"))
     email = models.EmailField(unique=True, verbose_name=_("ایمیل"))
     created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("تاریخ ایجاد"))
     updated_at = models.DateTimeField(auto_now=True, verbose_name=_("تاریخ ویرایش"))
@@ -90,16 +92,18 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         super().save(*args, **kwargs)
 
 
-class Address(models.Model):
+class Address(TimeMixin):
     class Meta:
         verbose_name = "آدرس"
         verbose_name_plural = "آدرس ها"
 
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='addresses', verbose_name=_("کاربر"))
+    # country = models.CharField(max_length=255, default="Iran", verbose_name=_("کشور"))
     province = models.CharField(max_length=255, verbose_name=_("استان"))
     city = models.CharField(max_length=255, verbose_name=_("شهر"))
     street = models.CharField(max_length=255, verbose_name=_("خیابان"))
     zip_code = models.CharField(max_length=10, verbose_name=_("کدپستی"))
+    is_default = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.user.username} - {self.city}"
