@@ -1,5 +1,4 @@
 import json
-
 from rest_framework import serializers
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -8,6 +7,7 @@ from products.api.v1.serializer import ProductSerializer
 from accounts.api.v1.serializer import AddressSerializer
 from products.models import Product
 from accounts.models import Address
+from decimal import Decimal
 
 
 class DiscountCodeSerializer(serializers.ModelSerializer):
@@ -45,14 +45,15 @@ class CartSerializer(serializers.ModelSerializer):
     product = ProductSerializer(read_only=True)
     product_id = serializers.IntegerField(write_only=True, required=True)
     quantity = serializers.IntegerField(min_value=1, required=True)
+    discount = serializers.SerializerMethodField()
     total = serializers.SerializerMethodField(read_only=True)
     items_count = serializers.SerializerMethodField(read_only=True)
     total_price = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Cart
-        fields = ['id', 'product', 'product_id', 'quantity', 'total_price', 'total', 'items_count']
-        read_only_fields = ['id', 'product', 'total_price', 'total', 'items_count']
+        fields = ['id', 'product', 'product_id', 'quantity', 'discount', 'total_price', 'total', 'items_count']
+        read_only_fields = ['id', 'product', 'discount', 'total_price', 'total', 'items_count']
 
     def validate(self, data):
         product_id = data.get('product_id')
@@ -68,31 +69,44 @@ class CartSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(_("محصول یافت نشد."))
         return data
 
+    def get_discount(self, obj):
+        try:
+            discount = Discount.objects.filter(product=obj.product, is_active=True).latest('created_at')
+            if discount.is_valid():
+                return f"{discount.discount}%"
+        except Discount.DoesNotExist:
+            pass
+        return "0%"
+
     def get_total(self, obj):
         user = self.context['request'].user if self.context.get('request') and self.context['request'].user.is_authenticated else None
         if user:
-            return sum(item.total_price for item in Cart.objects.filter(user=user))
+            cart_items = Cart.objects.filter(user=user).select_related('product')
+            return sum(item.total_price for item in cart_items)
         else:
             cart_cookie = self.context['request'].COOKIES.get('cart', '[]')
             try:
                 cart_items = json.loads(cart_cookie)
+                if not cart_items:
+                    return Decimal('0')
                 product_ids = [item['product_id'] for item in cart_items]
-                products = Product.objects.filter(id__in=product_ids)
+                products = Product.objects.filter(id__in=product_ids).prefetch_related('discount')
                 product_map = {p.id: p for p in products}
-                total = 0
+                total = Decimal('0')
                 for item in cart_items:
-                    if item['product_id'] in product_map:
-                        product = product_map[item['product_id']]
+                    product = product_map.get(item['product_id'])
+                    if product:
                         try:
                             discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
-                            discount_percent = discount_obj.discount if discount_obj.is_valid() else 0
+                            discount_percent = Decimal(str(discount_obj.discount)) if discount_obj and discount_obj.is_valid() else Decimal('0')
                         except Discount.DoesNotExist:
-                            discount_percent = 0
-                        price = product.price * (1 - discount_percent / 100)
-                        total += price * item['quantity']
+                            discount_percent = Decimal('0')
+                        discount_factor = Decimal('1') - discount_percent / Decimal('100')
+                        price = product.price * discount_factor
+                        total += price * Decimal(str(item['quantity']))
                 return total
             except json.JSONDecodeError:
-                return 0
+                return Decimal('0')
 
     def get_items_count(self, obj):
         user = self.context['request'].user if self.context.get('request') and self.context['request'].user.is_authenticated else None
@@ -102,57 +116,52 @@ class CartSerializer(serializers.ModelSerializer):
             cart_cookie = self.context['request'].COOKIES.get('cart', '[]')
             try:
                 cart_items = json.loads(cart_cookie)
-                return len(cart_items)
+                product_ids = [item['product_id'] for item in cart_items]
+                valid_products = Product.objects.filter(id__in=product_ids).values_list('id', flat=True)
+                return sum(1 for item in cart_items if item['product_id'] in valid_products)
             except json.JSONDecodeError:
                 return 0
 
     def get_total_price(self, obj):
-        return obj.total_price if obj.product else 0
+        product = obj.product
+        if not product:
+            return Decimal('0')
+        try:
+            discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
+            discount_percent = Decimal(str(discount_obj.discount)) if discount_obj.is_valid() else Decimal('0')
+        except Discount.DoesNotExist:
+            discount_percent = Decimal('0')
+        discount_factor = Decimal('1') - discount_percent / Decimal('100')
+        final_price = product.price * discount_factor
+        return final_price * obj.quantity
 
 
 class OrderSerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source='user.username')
     address = AddressSerializer(read_only=True)
-    address_id = serializers.PrimaryKeyRelatedField(
-        queryset=Address.objects.all(),
-        write_only=True,
-        required=False,
-        allow_null=True
-    )
+    address_id = serializers.PrimaryKeyRelatedField(queryset=Address.objects.all(), write_only=True, required=False, allow_null=True)
     new_address = AddressSerializer(write_only=True, required=False, allow_null=True)
     discount_code = serializers.CharField(write_only=True, required=False, allow_null=True)
     cart_items = CartSerializer(many=True, write_only=True, required=True)
 
     class Meta:
         model = Order
-        fields = [
-            'id', 'user', 'username', 'address', 'address_id', 'new_address',
-            'status_buy', 'status_payment', 'created_at', 'discount_code', 'cart_items'
-        ]
+        fields = ['id', 'user', 'username', 'address', 'address_id', 'new_address', 'status_buy', 'status_payment', 'snapping_province', 'snapping_city', 'snapping_street', 'snapping_zip_code', 'created_at', 'discount_code', 'cart_items']
         read_only_fields = ['id', 'user', 'username', 'status_buy', 'status_payment', 'created_at']
 
-    def validate(self, data):
+    def validate_address(self, data):
         address_id = data.get('address_id')
         new_address = data.get('new_address')
+        user = self.context['request'].user
 
-        # اطمینان از اینکه فقط یکی از address_id یا new_address ارائه شده است
         if address_id and new_address:
-            raise serializers.ValidationError(
-                _("نمی‌توانید همزمان آدرس موجود و آدرس جدید ارائه دهید.")
-            )
-        if not address_id and not new_address:
-            raise serializers.ValidationError(
-                _("باید یک آدرس موجود انتخاب کنید یا آدرس جدید ارائه دهید.")
-            )
+            raise serializers.ValidationError(_("نمی‌توانید همزمان آدرس موجود و آدرس جدید ارائه دهید."))
 
-        # ولیدیشن آدرس موجود
-        if address_id:
-            user = self.context['request'].user
-            # address_id حالا یک شیء Address است، بنابراین مستقیماً بررسی می‌کنیم
-            if address_id.user != user:
-                raise serializers.ValidationError(
-                    _("آدرس انتخاب‌شده متعلق به کاربر نیست.")
-                )
+        if not address_id and not new_address:
+            raise serializers.ValidationError(_("باید یک آدرس موجود انتخاب کنید یا آدرس جدید ارائه دهید."))
+
+        if address_id and address_id.user != user:
+            raise serializers.ValidationError(_("آدرس انتخاب‌شده متعلق به کاربر نیست."))
 
         return data
 

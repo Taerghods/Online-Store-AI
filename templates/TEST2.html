@@ -3,6 +3,12 @@
 {% block header %}{% include 'header.html' %}{% endblock %}
 {% block main %}
 <style>
+body { font-family: 'Vazir', sans-serif; }
+.cart-control-btn { transition: all 0.3s ease-in-out; }
+.cart-control-btn:hover { transform: scale(1.05); }
+.product-card { transition: transform 0.3s ease-in-out; }
+.product-card:hover { transform: translateY(-5px); }
+
 .cart-control-btn {
     @apply transition-all duration-300 ease-in-out;
 }

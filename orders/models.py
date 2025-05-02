@@ -1,9 +1,11 @@
 # DELETE FROM django_migrations WHERE app = 'orders';
+from datetime import timedelta
+from django.core.validators import MinValueValidator, MaxValueValidator
+from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 from rest_framework.exceptions import ValidationError
-from django.db import models, transaction
-from accounts.models import *
-from products.models import *
+from accounts.models import CustomUser
+from products.models import Product, Discount
 from core.models import *
 
 
@@ -35,6 +37,7 @@ class Cart(TimeMixin):
         db_table = 'orders_cart'
         verbose_name = _("سبد خرید")
         verbose_name_plural = _("سبدهای خرید")
+        unique_together = ('user', 'product')
         indexes = [models.Index(fields=['user', 'product']),]
 
     def clean(self):
@@ -68,11 +71,9 @@ class Order(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
     status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده')], default='pending', verbose_name=_("وضعیت خرید"))
     status_payment = models.CharField(max_length=20, choices=[('Paid', 'پرداخت شد'), ('Not_Paid', 'پرداخت نشد')], default='Not_Paid', verbose_name=_("وضعیت پرداخت"))
-
-    #snapChat
     snapping_province = models.CharField(max_length=255, null=True, blank=True)
     snapping_city = models.CharField(max_length=255, null=True, blank=True)
-    snapping_province = models.CharField(max_length=255, null=True, blank=True)
+    snapping_street = models.CharField(max_length=255, null=True, blank=True)
     snapping_zip_code = models.CharField(max_length=255, null=True, blank=True)
 
     def __str__(self):
@@ -102,37 +103,30 @@ class OrderItem(TimeMixin):
 
 
     def save(self, *args, **kwargs):
-        with transaction.atomic():          #تمام عملیات داخل این بلوک به صورت یک تراکنش واحد اجرا میشوند و با خطا لغو میشوند
-            # قفل کردن محصول برای جلوگیری از مشکلات هم‌زمانی ( قفل‌های دیتابیس (select_for_update)
-            product = Product.objects.select_for_update().get(id=self.product.id)
-
-            # محاسبه تغییر در تعداد
+        if self.pk:
+            old = OrderItem.objects.get(pk=self.pk)
+            delta_quantity = self.quantity - old.quantity
+        else:
             delta_quantity = self.quantity
-            if self.pk:     #اگر مجصول جدید باشد
-                old = OrderItem.objects.get(pk=self.pk)
-                delta_quantity = self.quantity - old.quantity
 
-            # بررسی موجودی
-            if delta_quantity > product.stock_remaining:
-                raise ValidationError(
-                    f"The stock of product {self.product.name} is insufficient. Available stock: {product.stock_remaining}")
+        # بررسی موجودی
+        if delta_quantity > self.product.stock_remaining:
+            raise ValidationError(
+                f"The stock of product {self.product.name} is insufficient. Available stock: {self.product.stock_remaining}")
 
-            # به‌روزرسانی موجودی
-            product.stock_remaining -= delta_quantity
-            product.save()
+        # به‌روزرسانی موجودی
+        self.product.stock_remaining -= delta_quantity
+        self.product.save()
 
-            # محاسبه و ذخیره قیمت با تخفیف
-            self.discounted_price = self.calculate_discounted_price()
-            super().save(*args, **kwargs)
+        # محاسبه و ذخیره قیمت با تخفیف
+        self.discounted_price = self.calculate_discounted_price()
+        super().save(*args, **kwargs)
 
 
     def delete(self, *args, **kwargs):
-        """حذف آیتم سفارش و بازگرداندن موجودی."""
-        with transaction.atomic():
-            product = Product.objects.select_for_update().get(id=self.product.id)
-            product.stock_remaining += self.quantity
-            product.save()
-            super().delete(*args, **kwargs)
+        self.product.stock_remaining += self.quantity
+        self.product.save()
+        super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.product.name} {self.quantity}"

@@ -1,6 +1,7 @@
 from django.contrib.auth import authenticate
 from accounts.models import *
 from rest_framework import serializers
+from django.utils.translation import gettext_lazy as _
 from rest_framework_simplejwt.tokens import RefreshToken
 from ...otp_redis import *
 
