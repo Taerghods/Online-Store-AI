@@ -2,7 +2,6 @@
 {% include 'link & script.html' %}
 {% include 'header.html' %}
 {% block main %}
-
 <section>
     <div class="flex-grow container mx-auto p-12">
         <!-- Fixed header -->
@@ -94,13 +93,32 @@
         const addressErrorMessage = document.getElementById('address-error-message');
         const addressSuccessMessage = document.getElementById('address-success-message');
         const addressFormTitle = document.getElementById('address-form-title');
-        const apiUrl = 'http://127.0.0.1:8000/accounts_api/AddressAPI/';
 
-        // Reuse the auth functions from your profile template
+        // Update this to your correct API endpoint
+        const apiUrl = '/accounts_api/address/';  // Changed from localhost to relative path
+
+        // Function to get auth token
         function getAuthToken() {
             return localStorage.getItem('access_token');
         }
 
+        // Function to get CSRF token
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        // Function to refresh token
         async function refreshToken() {
             try {
                 const refreshToken = localStorage.getItem('refresh_token');
@@ -128,25 +146,31 @@
             }
         }
 
-        async function makeAuthenticatedRequest(url, options = {}) {
+        // Main fetch function with auth handling
+        async function fetchWithAuth(url, options = {}) {
             let token = getAuthToken();
             if (!token) {
                 window.location.href = '/sign_in/';
-                return;
+                throw new Error('Not authenticated');
             }
 
+            // Set auth header
             options.headers = options.headers || {};
             options.headers['Authorization'] = `Bearer ${token}`;
 
+            // Add CSRF token if needed
+            if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(options.method)) {
+                options.headers['X-CSRFToken'] = getCookie('csrftoken');
+            }
+
             let response = await fetch(url, options);
 
+            // If unauthorized, try refreshing token
             if (response.status === 401) {
                 const newToken = await refreshToken();
                 if (newToken) {
                     options.headers['Authorization'] = `Bearer ${newToken}`;
                     response = await fetch(url, options);
-                } else {
-                    return response;
                 }
             }
 
@@ -159,7 +183,7 @@
                 addressLoadingMessage.classList.remove('hidden');
                 addressErrorMessage.classList.add('hidden');
 
-                const response = await makeAuthenticatedRequest(apiUrl, {
+                const response = await fetchWithAuth(apiUrl, {
                     method: 'GET',
                     headers: {
                         'Content-Type': 'application/json',
@@ -178,19 +202,18 @@
                 }
 
                 if (!response.ok) {
-                    throw new Error('Failed to load addresses');
+                    throw new Error(`HTTP error! status: ${response.status}`);
                 }
 
                 const data = await response.json();
                 renderAddresses(data);
 
-                addressLoadingMessage.classList.add('hidden');
-
             } catch (error) {
-                console.error('Error:', error);
-                addressLoadingMessage.classList.add('hidden');
-                addressErrorMessage.textContent = error.message || 'An error occurred while loading addresses';
+                console.error('Error loading addresses:', error);
+                addressErrorMessage.textContent = '{% trans "Failed to load addresses. Please try again." %}';
                 addressErrorMessage.classList.remove('hidden');
+            } finally {
+                addressLoadingMessage.classList.add('hidden');
             }
         }
 
@@ -198,7 +221,7 @@
         function renderAddresses(addresses) {
             addressesContainer.innerHTML = '';
 
-            if (addresses.length === 0) {
+            if (!addresses || addresses.length === 0) {
                 addressesContainer.innerHTML = `
                     <div class="col-span-2 text-center py-8 text-gray-500">
                         {% trans "No addresses found. Add your first address." %}
@@ -252,7 +275,7 @@
                 addressFormSection.classList.add('hidden');
                 addressErrorMessage.classList.add('hidden');
 
-                const response = await makeAuthenticatedRequest(`${apiUrl}`, {
+                const response = await fetchWithAuth(`${apiUrl}${addressId}/`, {
                     method: 'GET',
                     headers: {
                         'Content-Type': 'application/json',
@@ -260,15 +283,10 @@
                 });
 
                 if (!response.ok) {
-                    throw new Error('Failed to load address data');
+                    throw new Error(`HTTP error! status: ${response.status}`);
                 }
 
-                const addresses = await response.json();
-                const address = addresses.find(addr => addr.id == addressId);
-
-                if (!address) {
-                    throw new Error('Address not found');
-                }
+                const address = await response.json();
 
                 // Populate form
                 document.getElementById('address-id').value = address.id;
@@ -280,60 +298,59 @@
                 addressFormTitle.textContent = '{% trans "Edit Address" %}';
                 addressListSection.classList.add('hidden');
                 addressFormSection.classList.remove('hidden');
-                addressLoadingMessage.classList.add('hidden');
 
             } catch (error) {
-                console.error('Error:', error);
-                addressLoadingMessage.classList.add('hidden');
-                addressErrorMessage.textContent = error.message || 'An error occurred while loading address';
+                console.error('Error editing address:', error);
+                addressErrorMessage.textContent = '{% trans "Failed to load address. Please try again." %}';
                 addressErrorMessage.classList.remove('hidden');
+            } finally {
+                addressLoadingMessage.classList.add('hidden');
             }
         }
 
         // Delete address
-    async function deleteAddress(addressId) {
-        const { value: isConfirmed } = await Swal.fire({
-            title: '{% trans "Are you sure?" %}',
-            text: "{% trans "This address will be deleted!" %}",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#d33',
-            cancelButtonColor: '#3085d6',
-            confirmButtonText: '{% trans "Yes, delete it!" %}',
-            cancelButtonText: '{% trans "Cancel" %}'
-        });
-
-        if (!isConfirmed) return;
-
-        try {
-            const response = await makeAuthenticatedRequest(`${apiUrl}`, {
-                method: 'DELETE',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': getCookie('csrftoken'),
-                },
-                body: JSON.stringify({ id: addressId })
+        async function deleteAddress(addressId) {
+            const { value: isConfirmed } = await Swal.fire({
+                title: '{% trans "Are you sure?" %}',
+                text: "{% trans "This address will be deleted!" %}",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#3085d6',
+                confirmButtonText: '{% trans "Yes, delete it!" %}',
+                cancelButtonText: '{% trans "Cancel" %}'
             });
 
-            if (response.status === 200) {
+            if (!isConfirmed) return;
+
+            try {
+                const response = await fetchWithAuth(`${apiUrl}${addressId}/`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken'),
+                    }
+                });
+
+                if (response.ok) {
+                    await Swal.fire(
+                        '{% trans "Deleted!" %}',
+                        '{% trans "Address deleted successfully." %}',
+                        'success'
+                    );
+                    await loadAddresses();
+                } else {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+            } catch (error) {
+                console.error('Error deleting address:', error);
                 await Swal.fire(
-                    '{% trans "Deleted!" %}',
-                    '{% trans "Address deleted successfully." %}',
-                    'success'
+                    '{% trans "Error!" %}',
+                    '{% trans "Failed to delete address. Please try again." %}',
+                    'error'
                 );
-                await loadAddresses();
-            } else {
-                throw new Error('{% trans "Failed to delete address" %}');
             }
-        } catch (error) {
-            console.error('Error:', error);
-            await Swal.fire(
-                '{% trans "Error!" %}',
-                error.message || '{% trans "Error deleting address" %}',
-                'error'
-            );
         }
-    }
 
         // Handle form submission (create/update)
         addressForm.addEventListener('submit', async function(e) {
@@ -347,6 +364,7 @@
                     zip_code: document.getElementById('zip_code').value.trim(),
                 };
 
+                // Validation
                 if (!formData.province) throw new Error('{% trans "Province is required" %}');
                 if (!formData.city) throw new Error('{% trans "City is required" %}');
                 if (!formData.street) throw new Error('{% trans "Street is required" %}');
@@ -355,60 +373,32 @@
                 const addressId = document.getElementById('address-id').value;
                 const isEdit = !!addressId;
 
-                // چک تکراری بودن فقط بین آدرس‌های کاربر لاگین شده
-                if (!isEdit) {
-                    const existingResponse = await makeAuthenticatedRequest(apiUrl, {
-                        method: 'GET',
+                let response;
+                if (isEdit) {
+                    // Update existing address
+                    response = await fetchWithAuth(`${apiUrl}${addressId}/`, {
+                        method: 'PUT',
                         headers: {
                             'Content-Type': 'application/json',
-                        }
+                            'X-CSRFToken': getCookie('csrftoken'),
+                        },
+                        body: JSON.stringify(formData)
                     });
-
-                    if (!existingResponse.ok) {
-                        throw new Error('{% trans "Failed to validate address" %}');
-                    }
-
-                    const existingAddresses = await existingResponse.json();
-
-                    // فیلتر فقط روی آدرس‌های کاربر لاگین شده (فرض میکنیم API فقط آدرس‌های کاربر رو میده)
-                    const duplicate = existingAddresses.find(addr =>
-                        addr.province.trim().toLowerCase() === formData.province.toLowerCase() &&
-                        addr.city.trim().toLowerCase() === formData.city.toLowerCase() &&
-                        addr.street.trim().toLowerCase() === formData.street.toLowerCase() &&
-                        addr.zip_code.trim() === formData.zip_code
-                    );
-
-                    if (duplicate) {
-                        throw new Error('{% trans "You have already added this address." %}');
-                    }
+                } else {
+                    // Create new address
+                    response = await fetchWithAuth(apiUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': getCookie('csrftoken'),
+                        },
+                        body: JSON.stringify(formData)
+                    });
                 }
-
-                const requestBody = {
-                    province: formData.province,
-                    city: formData.city,
-                    street: formData.street,
-                    zip_code: formData.zip_code
-                };
-
-                if (isEdit) {
-                    requestBody.id = addressId;
-                }
-
-                const response = await makeAuthenticatedRequest(apiUrl, {
-                    method: isEdit ? 'PATCH' : 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': getCookie('csrftoken'),
-                    },
-                    body: JSON.stringify(requestBody)
-                });
-
-                const responseData = await response.json();
 
                 if (!response.ok) {
-                    const errorMsg = responseData.detail ||
-                                    (responseData.errors ? JSON.stringify(responseData.errors) : '{% trans "Failed to save address" %}');
-                    throw new Error(errorMsg);
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || JSON.stringify(errorData));
                 }
 
                 await Swal.fire({
@@ -420,6 +410,7 @@
                     confirmButtonText: 'OK'
                 });
 
+                // Reset form and reload addresses
                 addressForm.reset();
                 document.getElementById('address-id').value = '';
                 await loadAddresses();
@@ -427,7 +418,7 @@
                 addressListSection.classList.remove('hidden');
 
             } catch (error) {
-                console.error('Error details:', error);
+                console.error('Error saving address:', error);
                 await Swal.fire({
                     title: '{% trans "Error" %}',
                     text: error.message || '{% trans "An error occurred while saving address" %}',
@@ -436,7 +427,6 @@
                 });
             }
         });
-
 
         // Show add address form
         addAddressBtn.addEventListener('click', function() {
@@ -455,28 +445,11 @@
             addressFormSection.classList.add('hidden');
             addressListSection.classList.remove('hidden');
             addressSuccessMessage.classList.add('hidden');
-            addressErrorMessage.classList.add('hidden');;
+            addressErrorMessage.classList.add('hidden');
         });
 
-        // Helper function to get CSRF token
-        function getCookie(name) {
-            let cookieValue = null;
-            if (document.cookie && document.cookie !== '') {
-                const cookies = document.cookie.split(';');
-                for (let i = 0; i < cookies.length; i++) {
-                    const cookie = cookies[i].trim();
-                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
-                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                        break;
-                    }
-                }
-            }
-            return cookieValue;
-        }
-
-        // Load addresses when page loads
+        // Initial load
         loadAddresses();
     });
-</script>
-{% endblock main %}
+</script>{% endblock main %}
 {% include 'footer.html' %}

@@ -82,7 +82,7 @@ class CartSerializer(serializers.ModelSerializer):
         user = self.context['request'].user if self.context.get('request') and self.context['request'].user.is_authenticated else None
         if user:
             cart_items = Cart.objects.filter(user=user).select_related('product')
-            return sum(item.total_price for item in cart_items)
+            return sum(Decimal(item.total_price) for item in cart_items)
         else:
             cart_cookie = self.context['request'].COOKIES.get('cart', '[]')
             try:
@@ -142,22 +142,21 @@ class OrderSerializer(serializers.ModelSerializer):
     address_id = serializers.PrimaryKeyRelatedField(queryset=Address.objects.all(), write_only=True, required=False, allow_null=True)
     new_address = AddressSerializer(write_only=True, required=False, allow_null=True)
     discount_code = serializers.CharField(write_only=True, required=False, allow_null=True)
-    cart_items = CartSerializer(many=True, write_only=True, required=True)
 
     class Meta:
         model = Order
-        fields = ['id', 'user', 'username', 'address', 'address_id', 'new_address', 'status_buy', 'status_payment', 'snapping_province', 'snapping_city', 'snapping_street', 'snapping_zip_code', 'created_at', 'discount_code', 'cart_items']
+        fields = ['id', 'user', 'username', 'address', 'address_id', 'new_address', 'status_buy', 'status_payment', 'snapping_province', 'snapping_city', 'snapping_street', 'snapping_zip_code', 'created_at', 'discount_code']
         read_only_fields = ['id', 'user', 'username', 'status_buy', 'status_payment', 'created_at']
 
-    def validate_address(self, data):
-        address_id = data.get('address_id')
-        new_address = data.get('new_address')
+    def validate(self, data):
         user = self.context['request'].user
+        address_id = data.get('address_id')
+        new_address_data = data.get('new_address')
 
-        if address_id and new_address:
+        if address_id and new_address_data:
             raise serializers.ValidationError(_("نمی‌توانید همزمان آدرس موجود و آدرس جدید ارائه دهید."))
 
-        if not address_id and not new_address:
+        if not address_id and not new_address_data:
             raise serializers.ValidationError(_("باید یک آدرس موجود انتخاب کنید یا آدرس جدید ارائه دهید."))
 
         if address_id and address_id.user != user:
@@ -169,17 +168,75 @@ class OrderSerializer(serializers.ModelSerializer):
         if not value:
             return None
         try:
-            discount_code = DiscountCode.objects.get(code=value)
-            if not discount_code.is_valid():
-                raise serializers.ValidationError(_("کد تخفیف نامعتبر یا منقضی شده است."))
-            return discount_code
+            discount = DiscountCode.objects.get(code=value)
+            if not discount.is_valid():
+                raise serializers.ValidationError(_("کد تخفیف منقضی شده یا نامعتبر است."))
+            return discount
         except DiscountCode.DoesNotExist:
             raise serializers.ValidationError(_("کد تخفیف وجود ندارد."))
 
-    def validate_cart_items(self, value):
-        if not value:
+    def create(self, validated_data):
+        user = self.context['request'].user
+        discount = validated_data.pop('discount_code', None)
+        address_id = validated_data.pop('address_id', None)
+        new_address_data = validated_data.pop('new_address', None)
+
+        # تعیین آدرس نهایی
+        if new_address_data:
+            address_serializer = AddressSerializer(data=new_address_data, context=self.context)
+            address_serializer.is_valid(raise_exception=True)
+            address = address_serializer.save(user=user)
+        else:
+            address = address_id
+
+        # ساخت سفارش
+        order = Order.objects.create(
+            user=user,
+            address=address,
+            snapping_province=validated_data.get('snapping_province'),
+            snapping_city=validated_data.get('snapping_city'),
+            snapping_street=validated_data.get('snapping_street'),
+            snapping_zip_code=validated_data.get('snapping_zip_code'),
+        )
+
+        # ایجاد OrderItem ها از Cart
+        cart_items = Cart.objects.filter(user=user)
+        if not cart_items.exists():
             raise serializers.ValidationError(_("سبد خرید خالی است."))
-        return value
+
+        total_price = 0
+        order_items = []
+        for item in cart_items:
+            item_total = item.product.price * item.quantity
+            total_price += item_total
+            order_items.append(OrderItem(
+                order=order,
+                product=item.product,
+                quantity=item.quantity,
+                price=item.product.price
+            ))
+
+        OrderItem.objects.bulk_create(order_items)
+
+        # اعمال تخفیف
+        discount_amount = 0
+        if discount:
+            discount_amount = discount.calculate_discount(total_price)
+
+        final_price = total_price - discount_amount
+
+        # ثبت رسید
+        Receipt.objects.create(
+            order=order,
+            total_price=total_price,
+            discount_amount=discount_amount,
+            final_price=final_price
+        )
+
+        # پاکسازی سبد خرید
+        cart_items.delete()
+
+        return order
 
 
 class OrderItemSerializer(serializers.ModelSerializer):

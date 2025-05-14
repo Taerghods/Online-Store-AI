@@ -113,7 +113,7 @@ class CartView(APIView):
                     return Response({'error': _('آیتم سبد خرید یافت نشد.')}, status=status.HTTP_404_NOT_FOUND)
             else:
                 cart_items = Cart.objects.filter(user=user).select_related('product')
-                total = sum(item.total_price for item in cart_items)
+                total = sum(Decimal(item.total_price) for item in cart_items)
                 return Response({
                     'items': self.serializer_class(cart_items, many=True, context={'request': request}).data,
                     'total': total,
@@ -221,7 +221,6 @@ class CheckoutView(APIView):
 
         user = request.user
         discount_code = serializer.validated_data.get('discount_code')
-        cart_items_data = serializer.validated_data['cart_items']
         snapping_province = serializer.validated_data.get('snapping_province')
         snapping_city = serializer.validated_data.get('snapping_city')
         snapping_street = serializer.validated_data.get('snapping_street')
@@ -229,20 +228,13 @@ class CheckoutView(APIView):
 
         # جمع‌آوری آیتم‌های سبد خرید
         merged_items = {}
-        # آیتم‌های ارسالی از کلاینت
-        for item in cart_items_data:
-            product_id = item['product_id']
-            quantity = item['quantity']
-            merged_items[product_id] = merged_items.get(product_id, {'quantity': 0, 'product_id': product_id})
-            merged_items[product_id]['quantity'] += quantity
 
-        # آیتم‌های دائمی از دیتابیس
+        # ۱. آیتم‌های دائمی از دیتابیس
         for cart_item in Cart.objects.filter(user=user).select_related('product'):
             product_id = cart_item.product.id
-            merged_items[product_id] = merged_items.get(product_id, {'quantity': 0, 'product_id': product_id})
-            merged_items[product_id]['quantity'] += cart_item.quantity
+            merged_items[product_id] = {'quantity': cart_item.quantity, 'product_id': product_id}
 
-        # آیتم‌های موقت از کوکی
+        # ۲. آیتم‌های موقت از کوکی
         cart_cookie = request.COOKIES.get('cart', '[]')
         try:
             temp_cart = json.loads(cart_cookie)
@@ -252,8 +244,10 @@ class CheckoutView(APIView):
                     product = item['product']
                     product_id = product.id
                     quantity = item['quantity']
-                    merged_items[product_id] = merged_items.get(product_id, {'quantity': 0, 'product_id': product_id})
-                    merged_items[product_id]['quantity'] += quantity
+                    if product_id in merged_items:
+                        merged_items[product_id]['quantity'] += quantity
+                    else:
+                        merged_items[product_id] = {'quantity': quantity, 'product_id': product_id}
                     # به‌روزرسانی سبد خرید دائمی
                     cart_item, created = Cart.objects.get_or_create(
                         user=user, product=product, defaults={'quantity': quantity}
