@@ -18,8 +18,8 @@
 
         <!-- Tabs -->
         <div class="flex justify-center space-x-4 my-6">
-            <button class="tab-btn px-4 py-2 bg-gray-300 text-gray-800 rounded active" data-tab="recent-orders">{% trans "Status Recent Orders" %}</button>
-            <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="order-history">{% trans "Order History" %}</button>
+            <button class="tab-btn px-4 py-2 bg-gray-300 text-gray-800 rounded active" data-tab="recent-orders" onclick="window.location.href='/recent_orders'">{% trans "Status Recent Orders" %}</button>
+            <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="order-history" onclick="window.location.href='/order_history'">{% trans "Order History" %}</button>
             <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="profile" onclick="window.location.href='/profile'">{% trans "Profile" %}</button>
             <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="address" onclick="window.location.href='/address'">{% trans "Address" %}</button>
         </div>
@@ -27,6 +27,9 @@
         <!-- Content Panels -->
         <div id="tab-content" class="bg-white shadow p-6 rounded space-y-4">
             <div id="recent-orders" class="tab-panel">
+                <p class="text-gray-500">{% trans "Loading ..." %}</p>
+            </div>
+            <div id="order-history" class="tab-panel hidden">
                 <p class="text-gray-500">{% trans "Loading ..." %}</p>
             </div>
         </div>
@@ -43,34 +46,6 @@
       $("#" + tab).removeClass("hidden");
     });
 
-    function fetchData(url, targetId) {
-      $.ajax({
-        url: url,
-        method: 'GET',
-        success: function (data) {
-          let html = '';
-          if (Array.isArray(data) && data.length > 0) {
-            data.forEach(item => {
-              html += `<div class="border-b border-gray-200 p-2">
-                <p class="text-gray-700"><strong>${item.title || item.id}</strong> - ${item.status || ""}</p>
-              </div>`;
-            });
-          } else if (typeof data === 'object') {
-            html = `<pre class="bg-gray-100 p-4 rounded">${JSON.stringify(data, null, 2)}</pre>`;
-          } else {
-            html = "<p class='text-gray-500'>No data found.</p>";
-          }
-          $("#" + targetId).html(html);
-        },
-        error: function () {
-          $("#" + targetId).html("<p class='text-red-500'>Error loading data.</p>");
-        }
-      });
-    }
-
-    fetchData('/api/orders/recent/', 'recent-orders');
-    fetchData('/api/orders/history/', 'order-history');
-    fetchData('http://127.0.0.1:8000//accounts_api/UserProfileAPI/', 'profile');
   });
 </script>
 {% endblock main %}

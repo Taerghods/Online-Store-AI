@@ -224,6 +224,11 @@ class AddressSerializer(serializers.ModelSerializer):
             'user': {'read_only': True}
         }
 
+    def create(self, validated_data):
+        # اضافه کردن کاربر جاری به داده‌های معتبر
+        validated_data['user'] = self.context['request'].user
+        return super().create(validated_data)
+
     def validate(self, data):
         user = self.context.get('request').user  # گرفتن کاربر از request
 

@@ -278,3 +278,7 @@ class ReceiptSerializer(serializers.ModelSerializer):
             if self.instance.final_price == 0:
                 raise serializers.ValidationError(_("قیمت نهایی نمی‌تواند صفر باشد."))
         return data
+
+
+class RecentSerializer(serializers.ModelSerializer):
+    pass

@@ -140,6 +140,7 @@ class AddressModelViewSet(viewsets.ModelViewSet):
     model = Address
     queryset = model.objects.all()
     serializer_class = AddressSerializer
+    permission_classes = [IsAuthenticated]
 
 
 class ProfileAPIView(APIView):
@@ -162,45 +163,45 @@ class ProfileAPIView(APIView):
         return Response({'message': 'خطا در به‌روزرسانی اطلاعات', 'errors': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class AddressAPIView(APIView):
-    permission_classes = [IsAuthenticated]
-    model = Address
-    serializer_class = AddressSerializer
-
-    def get(self, request):
-        model_obj = self.model.objects.filter(user=request.user)
-        if not model_obj.exists():
-            return Response(
-                {"detail": "No addresses found for this user."},
-                status=status.HTTP_404_NOT_FOUND
-            )
-        serializer = self.serializer_class(model_obj, many=True, context={'request': request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
-
-    def post(self, request):
-        # چک کردن اینکه آیا آدرس جدید تکراری نیست
-        serializer = self.serializer_class(data=request.data, context={'request': request})
-        if serializer.is_valid():
-            serializer.save(user=request.user)
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-    def patch(self, request):
-        address_id = request.data.get('id')
-        if not address_id:
-            return Response({"detail": "Address ID is required."}, status=status.HTTP_400_BAD_REQUEST)
-        model_obj = get_object_or_404(self.model, id=address_id, user=request.user)
-        serializer = self.serializer_class(model_obj, data=request.data, partial=True, context={'request': request})
-        if serializer.is_valid():
-            serializer.save()
-            return Response({'message': 'Updated successfully', 'data': serializer.data}, status=status.HTTP_200_OK)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-    def delete(self, request):
-        address_id = request.data.get('id')
-        if not address_id:
-            return Response( {"detail": "Address ID is required."}, status=status.HTTP_400_BAD_REQUEST)
-        address = get_object_or_404(self.model, id=address_id, user=request.user)
-        address.delete()
-        return Response(
-            {"detail": "Address deleted successfully."}, status=status.HTTP_200_OK)
+# class AddressAPIView(APIView):
+#     permission_classes = [IsAuthenticated]
+#     model = Address
+#     serializer_class = AddressSerializer
+#
+#     def get(self, request):
+#         model_obj = self.model.objects.filter(user=request.user)
+#         if not model_obj.exists():
+#             return Response(
+#                 {"detail": "No addresses found for this user."},
+#                 status=status.HTTP_404_NOT_FOUND
+#             )
+#         serializer = self.serializer_class(model_obj, many=True, context={'request': request})
+#         return Response(serializer.data, status=status.HTTP_200_OK)
+#
+#     def post(self, request):
+#         # چک کردن اینکه آیا آدرس جدید تکراری نیست
+#         serializer = self.serializer_class(data=request.data, context={'request': request})
+#         if serializer.is_valid():
+#             serializer.save(user=request.user)
+#             return Response(serializer.data, status=status.HTTP_201_CREATED)
+#         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+#
+#     def patch(self, request):
+#         address_id = request.data.get('id')
+#         if not address_id:
+#             return Response({"detail": "Address ID is required."}, status=status.HTTP_400_BAD_REQUEST)
+#         model_obj = get_object_or_404(self.model, id=address_id, user=request.user)
+#         serializer = self.serializer_class(model_obj, data=request.data, partial=True, context={'request': request})
+#         if serializer.is_valid():
+#             serializer.save()
+#             return Response({'message': 'Updated successfully', 'data': serializer.data}, status=status.HTTP_200_OK)
+#         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+#
+#     def delete(self, request):
+#         address_id = request.data.get('id')
+#         if not address_id:
+#             return Response( {"detail": "Address ID is required."}, status=status.HTTP_400_BAD_REQUEST)
+#         address = get_object_or_404(self.model, id=address_id, user=request.user)
+#         address.delete()
+#         return Response(
+#             {"detail": "Address deleted successfully."}, status=status.HTTP_200_OK)

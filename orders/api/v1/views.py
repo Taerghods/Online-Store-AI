@@ -1,6 +1,6 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status
+from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django.utils.translation import gettext_lazy as _
 from orders.api.v1.serializer import *
@@ -307,3 +307,10 @@ class CheckoutView(APIView):
         }, status=status.HTTP_201_CREATED)
         response.set_cookie('cart', '[]', max_age=COOKIE_MAX_AGE, httponly=True, samesite='Lax')
         return response
+
+
+class RecentModelViewSet(viewsets.ModelViewSet):
+    model = Receipt
+    queryset = model.objects.all()
+    serializer_class = RecentSerializer
+    permission_classes = [IsAuthenticated]

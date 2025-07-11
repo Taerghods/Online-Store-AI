@@ -1,0 +1,22 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+
+<section>
+    <div class="flex-grow container mx-auto p-12">
+        <!-- Fixed header -->
+        <div class="fixed left-0 right-0 top-16 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+            <p class="flex justify-center items-center text-pink-500 text-xl font-bold">
+                {% trans "Order History" %}
+            </p>
+        </div>
+
+        <!-- Spacer for fixed header -->
+        <div class="h-[65px]"></div>
+    </div>
+</section>
+<script>
+</script>
+{% endblock main %}
+{% include 'footer.html' %}

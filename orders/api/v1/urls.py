@@ -5,6 +5,7 @@ from orders.api.v1.views import *
 
 router = DefaultRouter()
 # router.register(r'discountCode', DiscountCodeModelViewSet, basename='discountCode'),
+router.register(r'recent', RecentModelViewSet, basename='recent'),
 
 
 urlpatterns = [
