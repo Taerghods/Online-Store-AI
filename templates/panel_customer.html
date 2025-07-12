@@ -1,0 +1,52 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+
+{#<section class="container mx-auto px-4 pb-14 pt-[100px]">  <!-- فاصله بالا برای هدر -->#}
+<section>
+    <div class="flex-grow container mx-auto p-12 ">
+        <!-- عنوان غیر فیکس -->
+        <div class="fixed left-0 right-0 top-16 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+            <p class="flex justify-center items-center text-pink-500 text-xl font-bold">
+                {% trans "Customer Dashboard" %}
+            </p>
+        </div>
+
+        <!-- فاصله‌دهنده به اندازه هدر -->
+        <div class="h-[65px]"></div>
+
+        <!-- Tabs -->
+        <div class="flex justify-center space-x-4 my-6">
+            <button class="tab-btn px-4 py-2 bg-gray-300 text-gray-800 rounded active" data-tab="recent-orders" onclick="window.location.href='/recent_orders'">{% trans "Status Recent Orders" %}</button>
+            <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="order-history" onclick="window.location.href='/order_history'">{% trans "Order History" %}</button>
+            <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="profile" onclick="window.location.href='/profile'">{% trans "Profile" %}</button>
+            <button class="tab-btn px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded" data-tab="address" onclick="window.location.href='/address'">{% trans "Address" %}</button>
+        </div>
+
+        <!-- Content Panels -->
+        <div id="tab-content" class="bg-white shadow p-6 rounded space-y-4">
+            <div id="recent-orders" class="tab-panel">
+                <p class="text-gray-500">{% trans "Loading ..." %}</p>
+            </div>
+            <div id="order-history" class="tab-panel hidden">
+                <p class="text-gray-500">{% trans "Loading ..." %}</p>
+            </div>
+        </div>
+    </div>
+</section>
+<script>
+  $(document).ready(function () {
+    $(".tab-btn").click(function () {
+      $(".tab-btn").removeClass("bg-gray-300 active").addClass("bg-gray-200");
+      $(this).addClass("bg-gray-300 active");
+
+      const tab = $(this).data("tab");
+      $(".tab-panel").addClass("hidden");
+      $("#" + tab).removeClass("hidden");
+    });
+
+  });
+</script>
+{% endblock main %}
+{% include 'footer.html' %}

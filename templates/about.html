@@ -1,0 +1,33 @@
+{% load i18n %}
+{% include 'link & script.html' %}
+{% include 'header.html' %}
+{% block main %}
+<section class="flex flex-col">
+    <div class="flex-grow container mx-auto p-12 ">
+
+        <!-- هدر فیکس‌شده -->
+        <div class="fixed left-0 right-0 top-16 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
+            <p class="flex justify-center items-center text-pink-500 text-xl font-bold">{% trans "About Us" %}</p>
+        </div>
+
+        <!-- فاصله‌دهنده به اندازه هدر -->
+        <div class="h-[65px]"></div>
+
+        <!-- محتوای اصلی -->
+        <div class="flex-grow container mx-auto p-12 mb-14 ">
+            <div class="col-lg-12">
+                <p class="font-bold mb-2">{% trans "About Us" %}</p>
+                <hr class="mb-8">
+            </div>
+            <div class="row ">
+                <p class="mb-4">{% trans "At Sanas, style meets quality in every step." %}</p>
+                <p class="mb-4">{% trans "We offer a curated collection of bags and shoes designed to bring elegance, comfort, and character to your everyday look." %}</p>
+                <p class="mb-4">{% trans "Driven by a passion for fashion and a love for details, our goal is to create a smooth, satisfying shopping experience—from the moment you visit our store to the moment your order arrives." %}</p>
+                <p class="mb-4">{% trans "Sanas is more than a shop; it’s where your unique style comes to life." %}</p>
+            </div>
+        </div>
+
+    </div>
+</section>
+{% endblock main %}
+{% include 'footer.html' %}

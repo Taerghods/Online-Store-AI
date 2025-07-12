@@ -1,0 +1,284 @@
+import json
+from rest_framework import serializers
+from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+from orders.models import *
+from products.api.v1.serializer import ProductSerializer
+from accounts.api.v1.serializer import AddressSerializer
+from products.models import Product
+from accounts.models import Address
+from decimal import Decimal
+
+
+class DiscountCodeSerializer(serializers.ModelSerializer):
+    expires_in = serializers.SerializerMethodField()
+    receipt = serializers.CharField(source='receipt_set.id', read_only=True)
+    discount = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DiscountCode
+        fields = ['id', 'receipt', 'code', 'discount', 'expires_at', 'expires_in']
+
+    def get_discount(self, obj):
+        return f"{obj.discount}%" if obj.discount is not None else None
+
+    def get_expires_in(self, obj):
+        expires_at = obj.expires_at
+        if not expires_at:
+            return None
+        now = timezone.now()
+        delta = expires_at - now
+        if delta.total_seconds() <= 0:
+            return "منقضی شده"
+        days = delta.days
+        hours = delta.seconds // 3600
+        if days > 0:
+            return f"{days} روز مانده"
+        elif hours > 0:
+            return f"{hours} ساعت مانده"
+        else:
+            minutes = (delta.seconds % 3600) // 60
+            return f"{minutes} دقیقه مانده"
+
+
+class CartSerializer(serializers.ModelSerializer):
+    product = ProductSerializer(read_only=True)
+    product_id = serializers.IntegerField(write_only=True, required=True)
+    quantity = serializers.IntegerField(min_value=1, required=True)
+    discount = serializers.SerializerMethodField()
+    total = serializers.SerializerMethodField(read_only=True)
+    items_count = serializers.SerializerMethodField(read_only=True)
+    total_price = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = Cart
+        fields = ['id', 'product', 'product_id', 'quantity', 'discount', 'total_price', 'total', 'items_count']
+        read_only_fields = ['id', 'product', 'discount', 'total_price', 'total', 'items_count']
+
+    def validate(self, data):
+        product_id = data.get('product_id')
+        quantity = data.get('quantity')
+        try:
+            product = Product.objects.get(id=product_id)
+            if quantity > product.stock_remaining:
+                raise serializers.ValidationError(
+                    _("موجودی محصول کافی نیست. موجودی: %(stock)s") % {'stock': product.stock_remaining}
+                )
+            data['product'] = product
+        except Product.DoesNotExist:
+            raise serializers.ValidationError(_("محصول یافت نشد."))
+        return data
+
+    def get_discount(self, obj):
+        try:
+            discount = Discount.objects.filter(product=obj.product, is_active=True).latest('created_at')
+            if discount.is_valid():
+                return f"{discount.discount}%"
+        except Discount.DoesNotExist:
+            pass
+        return "0%"
+
+    def get_total(self, obj):
+        user = self.context['request'].user if self.context.get('request') and self.context['request'].user.is_authenticated else None
+        if user:
+            cart_items = Cart.objects.filter(user=user).select_related('product')
+            return sum(Decimal(item.total_price) for item in cart_items)
+        else:
+            cart_cookie = self.context['request'].COOKIES.get('cart', '[]')
+            try:
+                cart_items = json.loads(cart_cookie)
+                if not cart_items:
+                    return Decimal('0')
+                product_ids = [item['product_id'] for item in cart_items]
+                products = Product.objects.filter(id__in=product_ids).prefetch_related('discount')
+                product_map = {p.id: p for p in products}
+                total = Decimal('0')
+                for item in cart_items:
+                    product = product_map.get(item['product_id'])
+                    if product:
+                        try:
+                            discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
+                            discount_percent = Decimal(str(discount_obj.discount)) if discount_obj and discount_obj.is_valid() else Decimal('0')
+                        except Discount.DoesNotExist:
+                            discount_percent = Decimal('0')
+                        discount_factor = Decimal('1') - discount_percent / Decimal('100')
+                        price = product.price * discount_factor
+                        total += price * Decimal(str(item['quantity']))
+                return total
+            except json.JSONDecodeError:
+                return Decimal('0')
+
+    def get_items_count(self, obj):
+        user = self.context['request'].user if self.context.get('request') and self.context['request'].user.is_authenticated else None
+        if user:
+            return Cart.objects.filter(user=user).count()
+        else:
+            cart_cookie = self.context['request'].COOKIES.get('cart', '[]')
+            try:
+                cart_items = json.loads(cart_cookie)
+                product_ids = [item['product_id'] for item in cart_items]
+                valid_products = Product.objects.filter(id__in=product_ids).values_list('id', flat=True)
+                return sum(1 for item in cart_items if item['product_id'] in valid_products)
+            except json.JSONDecodeError:
+                return 0
+
+    def get_total_price(self, obj):
+        product = obj.product
+        if not product:
+            return Decimal('0')
+        try:
+            discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
+            discount_percent = Decimal(str(discount_obj.discount)) if discount_obj.is_valid() else Decimal('0')
+        except Discount.DoesNotExist:
+            discount_percent = Decimal('0')
+        discount_factor = Decimal('1') - discount_percent / Decimal('100')
+        final_price = product.price * discount_factor
+        return final_price * obj.quantity
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    username = serializers.ReadOnlyField(source='user.username')
+    address = AddressSerializer(read_only=True)
+    address_id = serializers.PrimaryKeyRelatedField(queryset=Address.objects.all(), write_only=True, required=False, allow_null=True)
+    new_address = AddressSerializer(write_only=True, required=False, allow_null=True)
+    discount_code = serializers.CharField(write_only=True, required=False, allow_null=True)
+
+    class Meta:
+        model = Order
+        fields = ['id', 'user', 'username', 'address', 'address_id', 'new_address', 'status_buy', 'status_payment', 'snapping_province', 'snapping_city', 'snapping_street', 'snapping_zip_code', 'created_at', 'discount_code']
+        read_only_fields = ['id', 'user', 'username', 'status_buy', 'status_payment', 'created_at']
+
+    def validate(self, data):
+        user = self.context['request'].user
+        address_id = data.get('address_id')
+        new_address_data = data.get('new_address')
+
+        if address_id and new_address_data:
+            raise serializers.ValidationError(_("نمی‌توانید همزمان آدرس موجود و آدرس جدید ارائه دهید."))
+
+        if not address_id and not new_address_data:
+            raise serializers.ValidationError(_("باید یک آدرس موجود انتخاب کنید یا آدرس جدید ارائه دهید."))
+
+        if address_id and address_id.user != user:
+            raise serializers.ValidationError(_("آدرس انتخاب‌شده متعلق به کاربر نیست."))
+
+        return data
+
+    def validate_discount_code(self, value):
+        if not value:
+            return None
+        try:
+            discount = DiscountCode.objects.get(code=value)
+            if not discount.is_valid():
+                raise serializers.ValidationError(_("کد تخفیف منقضی شده یا نامعتبر است."))
+            return discount
+        except DiscountCode.DoesNotExist:
+            raise serializers.ValidationError(_("کد تخفیف وجود ندارد."))
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        discount = validated_data.pop('discount_code', None)
+        address_id = validated_data.pop('address_id', None)
+        new_address_data = validated_data.pop('new_address', None)
+
+        # تعیین آدرس نهایی
+        if new_address_data:
+            address_serializer = AddressSerializer(data=new_address_data, context=self.context)
+            address_serializer.is_valid(raise_exception=True)
+            address = address_serializer.save(user=user)
+        else:
+            address = address_id
+
+        # ساخت سفارش
+        order = Order.objects.create(
+            user=user,
+            address=address,
+            snapping_province=validated_data.get('snapping_province'),
+            snapping_city=validated_data.get('snapping_city'),
+            snapping_street=validated_data.get('snapping_street'),
+            snapping_zip_code=validated_data.get('snapping_zip_code'),
+        )
+
+        # ایجاد OrderItem ها از Cart
+        cart_items = Cart.objects.filter(user=user)
+        if not cart_items.exists():
+            raise serializers.ValidationError(_("سبد خرید خالی است."))
+
+        total_price = 0
+        order_items = []
+        for item in cart_items:
+            item_total = item.product.price * item.quantity
+            total_price += item_total
+            order_items.append(OrderItem(
+                order=order,
+                product=item.product,
+                quantity=item.quantity,
+                price=item.product.price
+            ))
+
+        OrderItem.objects.bulk_create(order_items)
+
+        # اعمال تخفیف
+        discount_amount = 0
+        if discount:
+            discount_amount = discount.calculate_discount(total_price)
+
+        final_price = total_price - discount_amount
+
+        # ثبت رسید
+        Receipt.objects.create(
+            order=order,
+            total_price=total_price,
+            discount_amount=discount_amount,
+            final_price=final_price
+        )
+
+        # پاکسازی سبد خرید
+        cart_items.delete()
+
+        return order
+
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    product_name = serializers.ReadOnlyField(source='product.name')
+    price = serializers.ReadOnlyField(source='product.price')
+    discount = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'order', 'product_name', 'price', 'quantity', 'discount', 'discounted_price', 'created_at']
+        read_only_fields = ['id', 'order', 'product_name', 'price', 'discount', 'discounted_price', 'created_at']
+
+    def get_discount(self, obj):
+        try:
+            discount_value = obj.product.discount.discount
+            return f"{discount_value}%" if discount_value is not None else None
+        except AttributeError:
+            return None
+
+
+class ReceiptSerializer(serializers.ModelSerializer):
+    discount_code = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Receipt
+        fields = ['id', 'order', 'discount_code', 'total_price', 'final_price', 'created_at']
+        read_only_fields = ['id', 'order', 'total_price', 'final_price', 'created_at']
+
+    def get_discount_code(self, obj):
+        if obj.discount_code and obj.discount_code.is_valid():
+            return f"{obj.discount_code.discount}%"
+        return None
+
+    def validate(self, data):
+        # این فقط برای ایجاد/به‌روزرسانی دستی رسید از طریق API است
+        if self.instance:
+            if self.instance.total_price == 0:
+                raise serializers.ValidationError(_("قیمت کل نمی‌تواند صفر باشد."))
+            if self.instance.final_price == 0:
+                raise serializers.ValidationError(_("قیمت نهایی نمی‌تواند صفر باشد."))
+        return data
+
+
+class RecentSerializer(serializers.ModelSerializer):
+    pass
