@@ -1,12 +1,11 @@
-from rest_framework import viewsets, filters, generics
+from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.views import APIView
-from rest_framework_word_filter.filter import FullWordSearchFilter
-from rest_framework.decorators import action
 from rest_framework.response import Response
 from .serializer import *
 from products.models import *
+from ...filters import ProductFilter, CategoryFilter
 
 
 class ProductModelViewSet(viewsets.ModelViewSet):
@@ -14,12 +13,8 @@ class ProductModelViewSet(viewsets.ModelViewSet):
     queryset = Product.objects.all()
     serializer_class = ProductSerializer
     permission_classes = [AllowAny]
-
-    def get_queryset(self):
-        category_id = self.request.query_params.get('category')
-        if category_id:
-            return Product.objects.filter(category_id=category_id)
-        return Product.objects.all()
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = ProductFilter
 
 
 class CategoryModelViewSet(viewsets.ModelViewSet):
@@ -27,19 +22,8 @@ class CategoryModelViewSet(viewsets.ModelViewSet):
     queryset = model.objects.all()
     serializer_class = CategorySerializer
     permission_classes = [AllowAny]
-    filter_backends = [DjangoFilterBackend, filters.SearchFilter, FullWordSearchFilter]
-    search_fields = ['name']  # اضافه کردن امکان جستجو بر اساس نام
-
-    def get_queryset(self):
-        parent_id = self.request.query_params.get('parent')
-        search_query = self.request.query_params.get('search', None)
-
-        if search_query:
-            return Category.objects.filter(name__icontains=search_query)
-
-        if parent_id:
-            return Category.objects.filter(parent_id=parent_id)
-        return Category.objects.filter(parent__isnull=True)
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = CategoryFilter
 
 
 class DiscountModelViewSet(viewsets.ModelViewSet):
@@ -55,10 +39,9 @@ class ProductByCategoryViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ProductSerializer
     permission_classes = [AllowAny]
 
-    filter_backends = [DjangoFilterBackend, filters.SearchFilter, FullWordSearchFilter]
-    search_fields = ['name', 'brand']
-    filterset_fields = ['category']
-    word_fields = ['name', 'brand']
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = ProductFilter
+
 
     def get_queryset(self):
         """

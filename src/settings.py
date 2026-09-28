@@ -42,8 +42,6 @@ INSTALLED_APPS = [
     # django_app:
     'rest_framework',
     'django_filters',
-    'rest_framework_word_filter',
-    'mptt',
     'rest_framework.authtoken',
     'rest_framework_simplejwt',
 ]
@@ -118,21 +116,11 @@ AUTH_PASSWORD_VALIDATORS = [
 # https://docs.djangoproject.com/en/4.2/topics/i18n/
 
 LANGUAGE_CODE = 'en'
-USE_I18N = True
 LANGUAGES = [
     ('fa', 'Persian'),
     ('en', 'English'),
 ]
 LOCALE_PATHS = [os.path.join(BASE_DIR, 'locale'), ]
-
-# sudo apt install gettext
-#OR___> echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.zshrc
-#       source ~/.zshrc
-#OR---> echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.bashrc
-#       source ~/.bashrc
-# python manage.py makemessages -l fa
-# python manage.py compilemessages
-
 
 TIME_ZONE = 'Asia/Tehran'
 
@@ -195,40 +183,31 @@ SIMPLE_JWT = {
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_USE_TLS = True
-MAIL_PORT=config('MAIL_PORT', default='587')
+EMAIL_PORT=config('EMAIL_PORT', default='587')
 EMAIL_HOST_USER=config('EMAIL_HOST_USER', default="otp.django@gmail.com")
 EMAIL_HOST_PASSWORD=config('EMAIL_HOST_PASSWORD', default="<PASSWORD>")
 
 
-CACHES = {
-    'default': {
-        'BACKEND': 'django_redis.cache.RedisCache',
-        'LOCATION': 'redis://localhost:6379/0',
-        'OPTIONS': {
-            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-        }
-    }
-}
 
-# in shell:
-#     exec(open("init_django.py").read())
-#     from django.core.cache import cache
-#     cache.set("otp", "1234", timeout=120)
-#     print(cache.get("otp"))
+CELERY_BROKER_URL = (
+    f"redis://{config('REDIS_HOST', default='localhost')}:"
+    f"{config('REDIS_PORT', default=6379)}/1"
+)
 
-# in terminal:
-#     redis-cli
-#     ping-pong
-#     get :1:otp
-
-
-
-CELERY_BROKER_URL = 'redis://localhost:6379/1'
-CELERY_RESULT_BACKEND = 'redis://localhost:6379/0'
+CELERY_RESULT_BACKEND = (
+    f"redis://{config('REDIS_HOST', default='localhost')}:"
+    f"{config('REDIS_PORT', default=6379)}/0"
+)
 CELERY_TIMEZONE = 'Asia/Tehran'
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
+
+
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+
 
 # in terminal:
 # celery -A src worker -l info     تسک های @shared_task دار
@@ -236,6 +215,27 @@ CELERY_RESULT_SERIALIZER = 'json'
 # celery -A src worker -B -l info      اجرای همزمان worker و beat
 
 
-SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = 'Lax'
-CSRF_COOKIE_SAMESITE = 'Lax'
+# sudo apt install gettext
+#OR___> echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.zshrc
+#       source ~/.zshrc
+#OR---> echo 'export PATH="/usr/local/opt/gettext/bin:$PATH"' >> ~/.bashrc
+#       source ~/.bashrc
+# python manage.py makemessages -l fa
+# python manage.py compilemessages
+
+
+# REDIS :
+# sudo systemctl start redis-server
+# redis-cli ping
+
+
+# docker compose down -v
+# 
+# docker compose logs django --tail=50
+# docker compose exec django python manage.py makemigrations
+# docker compose exec django python manage.py migrate
+# docker compose exec django python manage.py createsuperuser
+# docker compose restart django
+# docker compose exec django python manage.py showmigrations users
+# docker compose exec django python manage.py runserver
+# http://127.0.0.1:8000/

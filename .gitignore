@@ -11,6 +11,8 @@ db.sqlite3
 db.sqlite3-journal
 /coffee_shop/migrations
 
+.dockerignore
+
 #tailwind
 node_modules
 
@@ -135,7 +137,6 @@ celerybeat.pid
 *.sage.py
 
 # Environments
-.env
 .venv
 env/
 venv/

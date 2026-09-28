@@ -1,3 +1,4 @@
+import json
 from django.contrib.auth import login, logout
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status
@@ -5,9 +6,9 @@ from rest_framework.generics import GenericAPIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from core.permissions import *
 from .serializer import *
-from ...otp_redis import generate_otp
+from ...otp_redis import generate_otp, verify_otp
+from ...redis_client import redis_client
 
 
 class VerifyOtpAPIView(APIView):
@@ -18,42 +19,30 @@ class VerifyOtpAPIView(APIView):
         otp = request.data.get("otp")
 
         if not email or not otp:
-            return Response(
-                {"message": "ایمیل و کد OTP اجباری هستند."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"message": "ایمیل و کد OTP اجباری هستند."}, status=status.HTTP_400_BAD_REQUEST)
 
         # بررسی صحت OTP
         if verify_otp(email, otp):
-            # دریافت اطلاعات کاربر از کش
-            user_data = cache.get(f'signup_data_{email}')
+            user_data = redis_client.get(f'signup_data_{email}')   # دریافت اطلاعات کاربر از کش
 
             if not user_data:
-                return Response(
-                    {"message": "زمان تأیید OTP به پایان رسیده است. لطفاً مجدداً ثبت‌نام کنید."},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"message": "زمان تأیید OTP به پایان رسیده است. لطفاً مجدداً ثبت‌نام کنید."}, status=status.HTTP_400_BAD_REQUEST)
 
-            # حالا کاربر را در دیتابیس ذخیره می‌کنیم
-            serializer = SignUpSerializer(data=user_data)
-            if serializer.is_valid():
-                user = serializer.save(is_active=True, is_verified=True)
 
-                # پاک کردن اطلاعات موقت از کش
-                cache.delete(f'signup_data_{email}')
-                cache.delete(f'otp_{email}')
+            user_data = json.loads(user_data)     # تبدیل JSON ذخیره‌شده در Redis به dict
+            user = SignUpSerializer(data=user_data)        # ساخت کاربر در دیتابیس
 
-                return Response(
-                    {"message": "حساب کاربری با موفقیت ایجاد شد."},
-                    status=status.HTTP_201_CREATED
-                )
+            if user.is_valid():
+                user.save(is_active=True, is_verified=True)
 
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                # پاک کردن اطلاعات موقت
+                redis_client.delete(f'signup_data_{email}')
 
-        return Response(
-            {"message": "کد OTP نامعتبر است."},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+                return Response({"message": "حساب کاربری با موفقیت ایجاد شد."}, status=status.HTTP_201_CREATED)
+
+            return Response(user.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({"message": "کد OTP نامعتبر است."}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class SignUpAPIView(GenericAPIView):
@@ -62,15 +51,17 @@ class SignUpAPIView(GenericAPIView):
 
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
+
         if serializer.is_valid():
-
-            # ذخیره موقت اطلاعات کاربر در کش به جای دیتابیس
-            user_data = serializer.validated_data
+            user_data = serializer.validated_data   # ذخیره موقت اطلاعات کاربر در کش به جای دیتابیس
             email = user_data['email']
-            otp = generate_otp(email)
+            generate_otp(email)    # تولید و ارسال OTP
 
-            # ذخیره اطلاعات کاربر در کش به مدت محدود (مثلاً 10 دقیقه)
-            cache.set(f'signup_data_{email}', user_data, timeout=600)
+            user_data = dict(user_data)   # تبدیل dict به JSON برای ذخیره در Redis
+            user_data = json.dumps(user_data)
+
+            redis_client.set(f'signup_data_{email}', user_data, ex=600)    # ذخیره اطلاعات ثبت‌نام به مدت 10 دقیقه
+
             return Response({"message": "لطفاً کد OTP ارسال شده به ایمیل خود را وارد کنید.", "email": email}, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
