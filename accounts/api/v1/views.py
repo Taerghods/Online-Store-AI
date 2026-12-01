@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from .serializer import *
 from ...otp_redis import generate_otp, verify_otp
 from ...redis_client import redis_client
+from accounts.tasks import send_otp_task
 
 
 class VerifyOtpAPIView(APIView):
@@ -50,19 +51,38 @@ class SignUpAPIView(GenericAPIView):
     serializer_class = SignUpSerializer
 
     def post(self, request):
+        email = request.data.get('email')
+
+        # اگر ثبت‌نام قبلی در Redis وجود دارد، فقط OTP جدید ارسال کن
+        if email and redis_client.get(f'signup_data_{email}'):
+            otp = generate_otp(email)
+
+            if otp is None:
+                return Response({"message": "لطفاً ۶۰ ثانیه برای درخواست مجدد کد صبر کنید."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+            redis_client.expire(f'signup_data_{email}', 600)
+            send_otp_task.delay(email, otp)
+
+            return Response({"message": "کد OTP جدید ارسال شد.", "email": email}, status=status.HTTP_200_OK)
+
+        # ثبت‌نام اولیه
         serializer = self.serializer_class(data=request.data)
 
         if serializer.is_valid():
-            user_data = serializer.validated_data   # ذخیره موقت اطلاعات کاربر در کش به جای دیتابیس
+            user_data = serializer.validated_data
             email = user_data['email']
-            generate_otp(email)    # تولید و ارسال OTP
 
-            user_data = dict(user_data)   # تبدیل dict به JSON برای ذخیره در Redis
-            user_data = json.dumps(user_data)
+            # تولید OTP
+            otp = generate_otp(email)
+            if otp is None:
+                return Response({"message": "لطفاً ۶۰ ثانیه برای درخواست مجدد کد صبر کنید."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            redis_client.set(f'signup_data_{email}', json.dumps(dict(user_data)), ex=600)
 
-            redis_client.set(f'signup_data_{email}', user_data, ex=600)    # ذخیره اطلاعات ثبت‌نام به مدت 10 دقیقه
+            # ارسال ایمیل پس از ذخیره اطلاعات
+            send_otp_task.delay(email, otp)
 
             return Response({"message": "لطفاً کد OTP ارسال شده به ایمیل خود را وارد کنید.", "email": email}, status=status.HTTP_200_OK)
+
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -89,8 +109,14 @@ class SendOtpAPIView(APIView):
         serializer = self.serializer_class(data=request.data)
         if serializer.is_valid():
             email = serializer.validated_data['email']
-            generate_otp(email)
-            return Response({"detail": "کد OTP به ایمیل شما ارسال شد."}, status=status.HTTP_200_OK)
+            otp = generate_otp(email)
+
+            if otp is None:
+                return Response({"detail": "لطفاً ۶۰ ثانیه برای درخواست مجدد کد صبر کنید."}, status=429)
+
+            send_otp_task.delay(email, otp)
+
+            return Response({"detail": "کد OTP به ایمیل شما ارسال شد."}, status=200)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 

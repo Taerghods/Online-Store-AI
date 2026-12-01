@@ -1,3 +1,4 @@
+
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -13,9 +14,19 @@ RUN apt-get update \
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m pip install \
+    --no-cache-dir \
+    --retries 10 \
+    --timeout 120 \
+    --index-url https://pypi.org/simple \
+    -r requirements.txt
 
 COPY . .
+
+RUN groupadd --gid 10001 celery \
+    && useradd --uid 10001 --gid celery --no-create-home celery \
+    && mkdir -p /var/run/celery \
+    && chown -R celery:celery /app /var/run/celery
 
 EXPOSE 8000
 

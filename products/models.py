@@ -53,7 +53,9 @@ class Product(TimeMixin):
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, verbose_name=_("دسته بندی"))
 
     def save(self, *args, **kwargs):
-        if self.pk is None or self.stock_remaining == 0:
+        # Initialize available stock only when the product is first created.
+        # A legitimate zero balance must never be reset to the original stock.
+        if self.pk is None:
             self.stock_remaining = self.stock
         super().save(*args, **kwargs)
 

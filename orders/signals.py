@@ -1,9 +1,5 @@
-from django.db.models.signals import pre_delete
-from django.dispatch import receiver
-from .models import OrderItem
-
-@receiver(pre_delete, sender=OrderItem)
-def restore_stock_on_delete(sender, instance, **kwargs):
-    product = instance.product
-    product.stock_remaining += instance.quantity
-    product.save()
+"""
+Inventory adjustments are handled transactionally by OrderItem.save/delete.
+Do not register pre_delete stock restoration here: it duplicates deletion
+logic and can incorrectly restore stock during cascades.
+"""

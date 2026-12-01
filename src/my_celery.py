@@ -16,10 +16,6 @@ app.conf.beat_schedule = {
         'task': 'products.tasks.check_discount_expiration',
         'schedule': crontab(hour=0, minute=0),  # Run daily at midnight
     },
-    'delete-inactive-users': {
-        'task': 'products.tasks.delete_inactive_users',
-        'schedule': crontab(hour=0, minute=0),
-    },
     'clean-old-carts-every-day': {
         'task': 'orders.tasks.clean_old_carts',
         'schedule': crontab(hour=0, minute=0),

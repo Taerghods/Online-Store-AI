@@ -4,6 +4,8 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 from rest_framework.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import F
 from accounts.models import CustomUser
 from products.models import Product, Discount
 from core.models import *
@@ -103,30 +105,51 @@ class OrderItem(TimeMixin):
 
 
     def save(self, *args, **kwargs):
-        if self.pk:
-            old = OrderItem.objects.get(pk=self.pk)
-            delta_quantity = self.quantity - old.quantity
-        else:
-            delta_quantity = self.quantity
+        """
+        Adjust inventory atomically when an order item is created or its
+        quantity changes. Product changes after creation are deliberately
+        rejected: moving an item between products must be an explicit
+        inventory operation.
+        """
+        with transaction.atomic():
+            old = None
+            if self.pk:
+                old = OrderItem.objects.select_for_update().get(pk=self.pk)
+                if old.product_id != self.product_id:
+                    raise ValidationError(
+                        "Changing the product of an existing order item is not supported."
+                    )
+                delta_quantity = self.quantity - old.quantity
+            else:
+                delta_quantity = self.quantity
 
-        # بررسی موجودی
-        if delta_quantity > self.product.stock_remaining:
-            raise ValidationError(
-                f"The stock of product {self.product.name} is insufficient. Available stock: {self.product.stock_remaining}")
+            product = Product.objects.select_for_update().get(pk=self.product_id)
 
-        # به‌روزرسانی موجودی
-        self.product.stock_remaining -= delta_quantity
-        self.product.save()
+            if delta_quantity > 0:
+                updated = Product.objects.filter(
+                    pk=product.pk,
+                    stock_remaining__gte=delta_quantity,
+                ).update(stock_remaining=F("stock_remaining") - delta_quantity)
+                if updated != 1:
+                    raise ValidationError(
+                        f"The stock of product {product.name} is insufficient."
+                    )
+            elif delta_quantity < 0:
+                Product.objects.filter(pk=product.pk).update(
+                    stock_remaining=F("stock_remaining") + (-delta_quantity)
+                )
 
-        # محاسبه و ذخیره قیمت با تخفیف
-        self.discounted_price = self.calculate_discounted_price()
-        super().save(*args, **kwargs)
-
+            self.discounted_price = self.calculate_discounted_price()
+            super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        self.product.stock_remaining += self.quantity
-        self.product.save()
-        super().delete(*args, **kwargs)
+        with transaction.atomic():
+            item = OrderItem.objects.select_for_update().get(pk=self.pk)
+            Product.objects.select_for_update().get(pk=item.product_id)
+            Product.objects.filter(pk=item.product_id).update(
+                stock_remaining=F("stock_remaining") + item.quantity
+            )
+            return super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.product.name} {self.quantity}"

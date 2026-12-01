@@ -1,25 +1,23 @@
 services:
-
   db:
     image: postgres:15
-    container_name: online_store_db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME}
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:?DB_NAME is required}
+      POSTGRES_USER: ${DB_USER:?DB_USER is required}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: online_store_redis
     restart: unless-stopped
+    command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
     healthcheck:
@@ -32,7 +30,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: online_store_django
     restart: unless-stopped
     env_file:
       - .env
@@ -42,25 +39,19 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
     ports:
-      - "8000:8000"
+      - "8001:8000"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: >
-      sh -c "
-      python manage.py runserver 0.0.0.0:8000
-      "
-
-
-
+    command: python manage.py runserver 0.0.0.0:8000
 
   celery:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: online_store_celery
+    user: "10001:10001"
     restart: unless-stopped
     env_file:
       - .env
@@ -74,9 +65,31 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A src worker -l INFO
+    command: celery -A src.my_celery:app worker --loglevel=INFO
 
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: "10001:10001"
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - celerybeat_data:/var/run/celery
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: celery -A src.my_celery:app beat --loglevel=INFO --schedule=/var/run/celery/celerybeat-schedule
 
 volumes:
   postgres_data:
   redis_data:
+  celerybeat_data:

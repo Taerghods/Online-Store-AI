@@ -42,6 +42,3 @@
 - Using logical_delete
 
 - Complete testing with Coverage and Selenium
-
-
-

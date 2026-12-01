@@ -1,35 +1,52 @@
+import logging
 from celery import shared_task
+from django.conf import settings
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
-from django.conf import settings
-from datetime import timedelta
-from django.utils.timezone import now
-from accounts.models import CustomUser
+from .otp_redis import delete_otp
 
 
-@shared_task
-def send_otp_task(email, otp):
-    html_content = render_to_string('email_template.html', {'otp': otp})
+logger = logging.getLogger(__name__)
+
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=30)
+def send_otp_task(self, email, otp):
     try:
-        send_mail(
-            f'Your OTP Code {otp}',
-            '',
-            html_message=html_content,
+        html_content = render_to_string(
+            "email_template.html",
+            {"otp": otp},
+        )
+
+        sent_count = send_mail(
+            subject="Your OTP Code",
+            message="",
             from_email=settings.EMAIL_HOST_USER,
             recipient_list=[email],
+            html_message=html_content,
             fail_silently=False,
         )
-        return f"OTP sent to {email}"
-    except Exception as e:
-        return f"Error sending email: {str(e)}"
 
+        if sent_count != 1:
+            raise RuntimeError("Email backend did not confirm delivery.")
 
-@shared_task
-def delete_inactive_users():
-    """Delete users who haven't activated their account within 3 days"""
-    three_days_ago = now() - timedelta(days=3)
-    inactive_users = CustomUser.objects.filter(
-        is_active=False,
-        date_joined__lte=three_days_ago
-    )
-    inactive_users.delete()
+        logger.info("OTP email accepted by SMTP for %s", email)
+        return {"status": "sent", "email": email}
+
+    except Exception as exc:
+        logger.exception("Failed to send OTP email to %s", email)
+
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=exc)
+
+        try:
+            deleted = delete_otp(email, otp)
+
+            if deleted:
+                logger.warning("OTP cleaned up after final email failure for %s", email)
+            else:
+                logger.info("OTP cleanup skipped because OTP changed for %s", email)
+
+        except Exception:
+            logger.exception("Failed to clean up OTP for %s", email)
+
+        raise
