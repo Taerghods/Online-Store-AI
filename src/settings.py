@@ -208,6 +208,11 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 
+# ZarinPal Payment Gateway
+ZARINPAL_SANDBOX = config('ZARINPAL_SANDBOX', default=True, cast=bool)
+ZARINPAL_MERCHANT_ID = config('ZARINPAL_MERCHANT_ID', default='')
+ZARINPAL_CALLBACK_URL = config('ZARINPAL_CALLBACK_URL', default='http://127.0.0.1:8000/orders_api/payment/zarinpal/callback/')
+
 
 # in terminal:
 # celery -A src worker -l info     تسک های @shared_task دار
@@ -230,7 +235,7 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 
 
 # docker compose down -v
-# 
+# docker compose up -d --build django
 # docker compose logs django --tail=50
 # docker compose exec django python manage.py makemigrations
 # docker compose exec django python manage.py migrate
@@ -238,4 +243,4 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 # docker compose restart django
 # docker compose exec django python manage.py showmigrations users
 # docker compose exec django python manage.py runserver
-# http://127.0.0.1:8000/
+# http://127.0.0.1:8001/

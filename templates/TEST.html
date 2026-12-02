@@ -124,22 +124,11 @@ function getCookie(name) {
 
 // تابع برای رفرش توکن
 async function refreshToken() {
-    const refreshToken = localStorage.getItem('refresh_token');
-    if (!refreshToken) return false;
-    try {
-        const response = await fetch('http://127.0.0.1:8000/api/token/refresh/', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refresh: refreshToken })
-        });
-        if (!response.ok) throw new Error('Failed to refresh token');
-        const data = await response.json();
-        localStorage.setItem('access_token', data.access);
-        return true;
-    } catch (error) {
-        console.error('Error refreshing token:', error);
-        return false;
-    }
+    // No refresh endpoint is registered in this project; avoid a guaranteed 404.
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    if (typeof showLoginModal === 'function') showLoginModal();
+    return false;
 }
 
 // تابع برای ارسال درخواست با مدیریت توکن و تایم‌اوت
@@ -190,7 +179,7 @@ async function loadMainCategories() {
     currentCategoriesState.breadcrumb = [];
     updateBreadcrumb();
     try {
-        const response = await fetch('http://127.0.0.1:8000/products_api/category/');
+        const response = await fetch('/products_api/category/');
         if (!response.ok) throw new Error('{% trans "Error loading categories" %}');
         const categories = await response.json();
         renderCategories(categories.filter(cat => !cat.parent));
@@ -205,7 +194,7 @@ async function loadSubCategories(parentId, parentName) {
     currentCategoriesState.breadcrumb.push({ id: parentId, name: parentName });
     updateBreadcrumb();
     try {
-        const response = await fetch(`http://127.0.0.1:8000/products_api/category/?parent=${parentId}`);
+        const response = await fetch(`/products_api/category/?parent=${parentId}`);
         if (!response.ok) throw new Error('{% trans "Error loading subcategories" %}');
         const subCategories = await response.json();
         if (subCategories.length > 0) {
@@ -320,7 +309,7 @@ async function renderCategories(categories) {
 
 async function getTotalProductsCount() {
     try {
-        const response = await fetch('http://127.0.0.1:8000/products_api/product-count/');
+        const response = await fetch('/products_api/product-count/');
         if (!response.ok) throw new Error('Error loading products count');
         const data = await response.json();
         return data.count || 0;
@@ -371,8 +360,8 @@ async function loadProducts(categoryId) {
     const productsContainer = document.getElementById('products-container');
     productsContainer.innerHTML = '';
     let apiUrl = categoryId === 'all'
-        ? 'http://127.0.0.1:8000/products_api/product/'
-        : `http://127.0.0.1:8000/products_api/productsByCategory/${categoryId}/`;
+        ? '/products_api/product/'
+        : `/products_api/productsByCategory/${categoryId}/`;
     try {
         const response = await fetch(apiUrl);
         if (!response.ok) throw new Error('{% trans "Error loading products" %}');
@@ -462,7 +451,7 @@ async function addToCart(productId, event) {
     button.disabled = true;
     try {
         const csrfToken = getCookie('csrftoken');
-        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+        const response = await fetchWithAuth('/orders_api/cart/', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -528,7 +517,7 @@ async function decreaseOrRemove(productId, event) {
         let response;
         if (currentQuantity === 1) {
             // حذف کامل آیتم
-            response = await fetchWithAuth(`http://127.0.0.1:8000/orders_api/cart/${productId}/`, {
+            response = await fetchWithAuth(`/orders_api/cart/${productId}/`, {
                 method: 'DELETE',
                 headers: {
                     'X-CSRFToken': csrfToken
@@ -548,7 +537,7 @@ async function decreaseOrRemove(productId, event) {
             cartQuantities[productId] = 0;
         } else {
             // کاهش تعداد
-            response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            response = await fetchWithAuth('/orders_api/cart/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -604,7 +593,7 @@ async function removeFromCart(productId) {
     }
     try {
         const csrfToken = getCookie('csrftoken');
-        const response = await fetchWithAuth(`http://127.0.0.1:8000/orders_api/cart/${productId}/`, {
+        const response = await fetchWithAuth(`/orders_api/cart/${productId}/`, {
             method: 'DELETE',
             headers: {
                 'X-CSRFToken': csrfToken
@@ -679,7 +668,7 @@ async function loadCartItems() {
     cartItemsContainer.innerHTML = '';
     cartTotalContainer.innerHTML = '';
     try {
-        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+        const response = await fetchWithAuth('/orders_api/cart/', {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include'
@@ -705,7 +694,7 @@ async function loadCartItems() {
                 itemDiv.className = 'flex items-center justify-between p-4 bg-gray-50 rounded-lg';
                 itemDiv.innerHTML = `
                     <div class="flex items-center">
-                        <img src="${item.product.product_images[0] || ''}" alt="${item.product.name}" class="w-16 h-16 object-cover roundedKILLmr-4">
+                        <img src="${(Array.isArray(item.product?.product_images) ? item.product.product_images[0] : '') || ''}" alt="${item.product?.name || ''}" class="w-16 h-16 object-cover roundedKILLmr-4">
                         <div>
                             <h3 class="text-lg font-semibold">${item.product.name}</h3>
                             <p class="text-gray-600">{% trans "Price" %}: ${item.product.price.toLocaleString()} {% trans "Toman" %}</p>
@@ -764,7 +753,7 @@ async function updateCartItem(productId, newQuantity) {
     try {
         const csrfToken = getCookie('csrftoken');
         const currentQuantity = cartQuantities[productId] || 0;
-        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+        const response = await fetchWithAuth('/orders_api/cart/', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -805,7 +794,7 @@ async function updateCartCount() {
             console.warn('Cart count element not found');
             return;
         }
-        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+        const response = await fetchWithAuth('/orders_api/cart/', {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include'
@@ -887,7 +876,7 @@ async function loadAddresses() {
     const addressSelect = document.getElementById('address-select');
     addressSelect.innerHTML = '<option value="">{% trans "Select an address" %}</option>';
     try {
-        const response = await fetchWithAuth('http://127.0.0.1:8000/accounts_api/addresses/', {
+        const response = await fetchWithAuth('/accounts_api/addresses/', {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' }
         });
@@ -932,7 +921,7 @@ document.getElementById('checkout-form').addEventListener('submit', async (e) =>
     const csrfToken = getCookie('csrftoken');
     const cartItems = [];
     try {
-        const cartResponse = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+        const cartResponse = await fetchWithAuth('/orders_api/cart/', {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include'
@@ -971,13 +960,24 @@ document.getElementById('checkout-form').addEventListener('submit', async (e) =>
         cart_items: cartItems
     };
     try {
-        const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/checkout/', {
+        const checkoutBody = JSON.stringify(payload);
+        const fingerprint = checkoutBody;
+        let checkoutKey = sessionStorage.getItem('checkoutIdempotencyKey');
+        if (!checkoutKey || sessionStorage.getItem('checkoutPayloadFingerprint') !== fingerprint) {
+            checkoutKey = (window.crypto && typeof window.crypto.randomUUID === 'function')
+                ? window.crypto.randomUUID()
+                : `${Date.now()}-${Math.random().toString(36).slice(2)}`.slice(0, 64);
+            sessionStorage.setItem('checkoutIdempotencyKey', checkoutKey);
+            sessionStorage.setItem('checkoutPayloadFingerprint', fingerprint);
+        }
+        const response = await fetchWithAuth('/orders_api/checkout/', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
+                'X-CSRFToken': csrfToken,
+                'Idempotency-Key': checkoutKey
             },
-            body: JSON.stringify(payload),
+            body: checkoutBody,
             credentials: 'include'
         });
         if (!response.ok) {

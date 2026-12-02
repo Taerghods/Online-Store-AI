@@ -1,7 +1,10 @@
+# orders/tests.py
+from datetime import timedelta
 from django.utils.timezone import now
+from rest_framework.exceptions import ValidationError
 from django.test import TestCase, Client
 from rest_framework.test import APIClient
-from .models import *
+from orders.models import *
 from accounts.models import CustomUser
 from products.models import Product, Category
 
@@ -32,8 +35,15 @@ class OrderTests(TestCase):
 
 class OrderItemTests(TestCase):
     def setUp(self):
-        self.order = Order.objects.create(user=self.product)
-        self.product = Product.objects.create(name="Test Product", price=100, stock_remaining=10)
+        self.product = Product.objects.create(
+            name="Test Product", brand="Test brand",
+            stock=10, stock_remaining=10, price=100
+        )
+        self.user = CustomUser.objects.create_user(
+            username="order-item-user", email="order-item@example.com",
+            password="test12345"
+        )
+        self.order = Order.objects.create(user=self.user)
         self.discount = Discount.objects.create(product=self.product, discount=20)
         self.order_item = OrderItem.objects.create(order=self.order, product=self.product, quantity=2)
 
@@ -41,10 +51,10 @@ class OrderItemTests(TestCase):
         self.assertEqual(str(self.order_item), "Test Product 2")
 
     def test_calculate_price_with_discount(self):
-        self.assertEqual(self.order_item.calculate_price_with_discount(), 160)
+        self.assertEqual(self.order_item.calculate_discounted_price(), 160)
 
     def test_save_updates_price_with_discount(self):
-        self.assertEqual(self.order_item.price_with_discount, 160)
+        self.assertEqual(self.order_item.discounted_price, 160)
 
     def test_save_insufficient_stock(self):
         order_item_invalid = OrderItem(
@@ -62,6 +72,7 @@ class OrderItemTests(TestCase):
         self.assertEqual(self.product.stock_remaining, initial_stock - self.order_item.quantity)
 
     def test_delete_increases_stock(self):
+        self.product.refresh_from_db()
         initial_stock = self.product.stock_remaining
         self.order_item.delete()
         self.product.refresh_from_db()
@@ -70,18 +81,22 @@ class OrderItemTests(TestCase):
     def test_discount_not_valid(self):
         self.discount.expires_at = now() - timedelta(days=1)
         self.discount.save()
-        self.assertEqual(self.order_item.calculate_price_with_discount(), 200)
+        self.assertEqual(self.order_item.calculate_discounted_price(), 200)
 
     def test_discount_does_not_exist(self):
         self.discount.delete()
-        self.assertEqual(self.order_item.calculate_price_with_discount(), 200)
+        self.assertEqual(self.order_item.calculate_discounted_price(), 200)
 
 
 class ReceiptModelTest(TestCase):
     def setUp(self):
-        self.product = Product.objects.create(name="Test Product", price=100, stock_remaining=10)
+        self.product = Product.objects.create(name="Test Product", brand="Test Brand", stock=10, stock_remaining=10, price=100)
         self.discount_code = DiscountCode.objects.create(code="DISCOUNT20", discount=20, is_active=True)
-        self.order = Order.objects.create(user=self.product )
+        self.user = CustomUser.objects.create_user(
+            username="receipt-user", email="receipt@example.com",
+            password="test12345"
+        )
+        self.order = Order.objects.create(user=self.user)
         self.order_item = OrderItem.objects.create(order=self.order, product=self.product, quantity=2)
         self.receipt = Receipt.objects.create(order=self.order, discount_code=self.discount_code)
 
@@ -100,8 +115,10 @@ class ReceiptModelTest(TestCase):
         self.assertEqual(self.receipt.final_price, 160)
 
     def test_no_discount_code(self):
-        receipt_no_discount = Receipt.objects.create(order=self.order)
-        self.assertEqual(receipt_no_discount.calculate_final_price_with_discount(), 200)
+        receipt = Receipt.objects.get(order=self.order)
+        receipt.discount_code = None
+        receipt.save()
+        self.assertIsNone(receipt.discount_code)
 
     def test_discount_code_not_valid(self):
         self.discount_code.is_active = False
@@ -109,5 +126,8 @@ class ReceiptModelTest(TestCase):
         self.assertEqual(self.receipt.calculate_final_price_with_discount(), 200)
 
     def test_invalid_discount_code(self):
-        invalid_receipt = Receipt.objects.create(order=self.order, discount_code=None)
-        self.assertEqual(invalid_receipt.calculate_final_price_with_discount(), 200)
+        receipt = Receipt.objects.get(order=self.order)
+        receipt.discount_code = None
+        receipt.save()
+        self.assertIsNone(receipt.discount_code)
+

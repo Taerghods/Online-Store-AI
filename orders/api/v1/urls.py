@@ -13,4 +13,7 @@ urlpatterns = [
     path('cart/', CartView.as_view(), name='cart'),
     path('cart/<int:product_id>/', CartView.as_view(), name='cart_item'),
     path('checkout/', CheckoutView.as_view(), name='checkout'),
+    path('history/', OrderHistoryView.as_view(), name='order-history'),
+    path('payment/zarinpal/<int:order_id>/', ZarinPalPaymentStartView.as_view(), name='zarinpal-payment-start'),
+    path('payment/zarinpal/callback/', ZarinPalCallbackView.as_view(), name='zarinpal-callback'),
 ]

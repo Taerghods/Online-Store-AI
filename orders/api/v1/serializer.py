@@ -44,7 +44,7 @@ class DiscountCodeSerializer(serializers.ModelSerializer):
 class CartSerializer(serializers.ModelSerializer):
     product = ProductSerializer(read_only=True)
     product_id = serializers.IntegerField(write_only=True, required=True)
-    quantity = serializers.IntegerField(min_value=1, required=True)
+    quantity = serializers.IntegerField(required=True)
     discount = serializers.SerializerMethodField()
     total = serializers.SerializerMethodField(read_only=True)
     items_count = serializers.SerializerMethodField(read_only=True)
@@ -58,6 +58,8 @@ class CartSerializer(serializers.ModelSerializer):
     def validate(self, data):
         product_id = data.get('product_id')
         quantity = data.get('quantity')
+        if quantity == 0:
+            raise serializers.ValidationError(_("تعداد تغییر باید غیرصفر باشد."))
         try:
             product = Product.objects.get(id=product_id)
             if quantity > product.stock_remaining:
@@ -138,15 +140,46 @@ class CartSerializer(serializers.ModelSerializer):
 
 class OrderSerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source='user.username')
-    address = AddressSerializer(read_only=True)
-    address_id = serializers.PrimaryKeyRelatedField(queryset=Address.objects.all(), write_only=True, required=False, allow_null=True)
-    new_address = AddressSerializer(write_only=True, required=False, allow_null=True)
-    discount_code = serializers.CharField(write_only=True, required=False, allow_null=True)
+    address = serializers.SerializerMethodField()
+    address_id = serializers.PrimaryKeyRelatedField(
+        queryset=Address.objects.all(),
+        write_only=True,
+        required=False,
+        allow_null=True
+    )
+    new_address = AddressSerializer(
+        write_only=True,
+        required=False,
+        allow_null=True
+    )
+    discount_code = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_null=True
+    )
 
     class Meta:
         model = Order
-        fields = ['id', 'user', 'username', 'address', 'address_id', 'new_address', 'status_buy', 'status_payment', 'snapping_province', 'snapping_city', 'snapping_street', 'snapping_zip_code', 'created_at', 'discount_code']
-        read_only_fields = ['id', 'user', 'username', 'status_buy', 'status_payment', 'created_at']
+        fields = [
+            'id', 'user', 'username', 'address',
+            'address_id', 'new_address',
+            'status_buy', 'status_payment',
+            'snapping_province', 'snapping_city',
+            'snapping_street', 'snapping_zip_code',
+            'created_at', 'discount_code'
+        ]
+        read_only_fields = [
+            'id', 'user', 'username',
+            'status_buy', 'status_payment', 'created_at'
+        ]
+
+    def get_address(self, obj):
+        return {
+            'province': obj.snapping_province,
+            'city': obj.snapping_city,
+            'street': obj.snapping_street,
+            'zip_code': obj.snapping_zip_code,
+        }
 
     def validate(self, data):
         user = self.context['request'].user
@@ -154,89 +187,42 @@ class OrderSerializer(serializers.ModelSerializer):
         new_address_data = data.get('new_address')
 
         if address_id and new_address_data:
-            raise serializers.ValidationError(_("نمی‌توانید همزمان آدرس موجود و آدرس جدید ارائه دهید."))
+            raise serializers.ValidationError(
+                _("نمی‌توانید همزمان آدرس موجود و آدرس جدید ارائه دهید.")
+            )
 
         if not address_id and not new_address_data:
-            raise serializers.ValidationError(_("باید یک آدرس موجود انتخاب کنید یا آدرس جدید ارائه دهید."))
+            raise serializers.ValidationError(
+                _("باید یک آدرس موجود انتخاب کنید یا آدرس جدید ارائه دهید.")
+            )
 
-        if address_id and address_id.user != user:
-            raise serializers.ValidationError(_("آدرس انتخاب‌شده متعلق به کاربر نیست."))
+        if address_id and address_id.user_id != user.id:
+            raise serializers.ValidationError(
+                _("آدرس انتخاب‌شده متعلق به کاربر نیست.")
+            )
 
         return data
 
     def validate_discount_code(self, value):
         if not value:
             return None
+
         try:
             discount = DiscountCode.objects.get(code=value)
-            if not discount.is_valid():
-                raise serializers.ValidationError(_("کد تخفیف منقضی شده یا نامعتبر است."))
-            return discount
         except DiscountCode.DoesNotExist:
             raise serializers.ValidationError(_("کد تخفیف وجود ندارد."))
 
+        if not discount.is_valid():
+            raise serializers.ValidationError(
+                _("کد تخفیف منقضی شده یا نامعتبر است.")
+            )
+
+        return discount
+
     def create(self, validated_data):
-        user = self.context['request'].user
-        discount = validated_data.pop('discount_code', None)
-        address_id = validated_data.pop('address_id', None)
-        new_address_data = validated_data.pop('new_address', None)
-
-        # تعیین آدرس نهایی
-        if new_address_data:
-            address_serializer = AddressSerializer(data=new_address_data, context=self.context)
-            address_serializer.is_valid(raise_exception=True)
-            address = address_serializer.save(user=user)
-        else:
-            address = address_id
-
-        # ساخت سفارش
-        order = Order.objects.create(
-            user=user,
-            address=address,
-            snapping_province=validated_data.get('snapping_province'),
-            snapping_city=validated_data.get('snapping_city'),
-            snapping_street=validated_data.get('snapping_street'),
-            snapping_zip_code=validated_data.get('snapping_zip_code'),
+        raise serializers.ValidationError(
+            _("ثبت سفارش باید از طریق فرایند Checkout انجام شود.")
         )
-
-        # ایجاد OrderItem ها از Cart
-        cart_items = Cart.objects.filter(user=user)
-        if not cart_items.exists():
-            raise serializers.ValidationError(_("سبد خرید خالی است."))
-
-        total_price = 0
-        order_items = []
-        for item in cart_items:
-            item_total = item.product.price * item.quantity
-            total_price += item_total
-            order_items.append(OrderItem(
-                order=order,
-                product=item.product,
-                quantity=item.quantity,
-                price=item.product.price
-            ))
-
-        OrderItem.objects.bulk_create(order_items)
-
-        # اعمال تخفیف
-        discount_amount = 0
-        if discount:
-            discount_amount = discount.calculate_discount(total_price)
-
-        final_price = total_price - discount_amount
-
-        # ثبت رسید
-        Receipt.objects.create(
-            order=order,
-            total_price=total_price,
-            discount_amount=discount_amount,
-            final_price=final_price
-        )
-
-        # پاکسازی سبد خرید
-        cart_items.delete()
-
-        return order
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
@@ -280,5 +266,48 @@ class ReceiptSerializer(serializers.ModelSerializer):
         return data
 
 
+class OrderHistoryItemSerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    line_total = serializers.IntegerField(source='discounted_price', read_only=True)
+
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'product_name', 'quantity', 'line_total']
+
+
+class OrderHistoryReceiptSerializer(serializers.ModelSerializer):
+    discount_code = serializers.CharField(
+        source='discount_code.code', read_only=True, allow_null=True
+    )
+
+    class Meta:
+        model = Receipt
+        fields = ['id', 'total_price', 'final_price', 'discount_code', 'created_at']
+
+
+class OrderHistorySerializer(serializers.ModelSerializer):
+    items = OrderHistoryItemSerializer(source='orderitem_set', many=True, read_only=True)
+    receipt = OrderHistoryReceiptSerializer(read_only=True)
+    address = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'status_buy', 'status_payment', 'created_at',
+            'address', 'items', 'receipt',
+        ]
+
+    def get_address(self, obj):
+        return {
+            'province': obj.snapping_province,
+            'city': obj.snapping_city,
+            'street': obj.snapping_street,
+            'zip_code': obj.snapping_zip_code,
+        }
+
+
 class RecentSerializer(serializers.ModelSerializer):
-    pass
+    class Meta:
+        model = Receipt
+        fields = ['id', 'order', 'total_price', 'final_price', 'created_at']
+        read_only_fields = fields

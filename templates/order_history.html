@@ -2,21 +2,130 @@
 {% include 'link & script.html' %}
 {% include 'header.html' %}
 {% block main %}
-
-<section>
-    <div class="flex-grow container mx-auto p-12">
-        <!-- Fixed header -->
-        <div class="fixed left-0 right-0 top-16 bg-white shadow h-[65px] flex justify-center items-center bg-gray-400">
-            <p class="flex justify-center items-center text-pink-500 text-xl font-bold">
-                {% trans "Order History" %}
-            </p>
+<section class="min-h-screen bg-gray-50 pt-24 pb-16">
+    <div class="container mx-auto max-w-5xl px-4">
+        <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-2xl font-bold text-gray-800">تاریخچه سفارش‌ها</h1>
+            <a href="/" class="rounded-lg bg-pink-600 px-5 py-2 text-white hover:bg-pink-700">ادامه خرید</a>
         </div>
-
-        <!-- Spacer for fixed header -->
-        <div class="h-[65px]"></div>
+        <div id="orders-loading" class="rounded-xl bg-white p-8 text-center text-gray-500 shadow-sm">در حال دریافت سفارش‌ها...</div>
+        <div id="orders-error" class="hidden rounded-xl bg-red-50 p-5 text-red-700"></div>
+        <div id="orders-empty" class="hidden rounded-xl bg-white p-10 text-center text-gray-500 shadow-sm">هنوز سفارشی ثبت نکرده‌اید.</div>
+        <div id="orders-list" class="space-y-5"></div>
+        <p class="mt-6 text-sm leading-7 text-gray-500">
+            سفارش‌های پرداخت‌نشده در این صفحه باقی می‌مانند و با ساخت سبد خرید جدید حذف نمی‌شوند.
+            تا زمان اتصال درگاه بانکی، پرداخت از داخل سایت انجام نمی‌شود.
+        </p>
     </div>
 </section>
 <script>
+(() => {
+    const loading = document.getElementById('orders-loading');
+    const errorBox = document.getElementById('orders-error');
+    const emptyBox = document.getElementById('orders-empty');
+    const list = document.getElementById('orders-list');
+
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+    const money = (value) => `${Number(value || 0).toLocaleString('fa-IR')} تومان`;
+    const dateText = (value) => {
+        if (!value) return '—';
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('fa-IR');
+    };
+    const isPaid = (status) => status === 'Paid';
+    const paymentLabel = (status) => isPaid(status) ? 'پرداخت‌شده' : 'پرداخت‌نشده';
+    const paymentClass = (status) => isPaid(status)
+        ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700';
+    const buyLabel = (status) => ({ pending: 'در انتظار پردازش', shipped: 'ارسال‌شده', delivered: 'تحویل‌شده' }[status] || status || '—');
+
+    function renderOrders(orders) {
+        if (!orders.length) {
+            emptyBox.classList.remove('hidden');
+            return;
+        }
+
+        list.innerHTML = orders.map((order) => {
+            const receipt = order.receipt || {};
+            const address = order.address || {};
+            const items = (order.items || []).map((item) => `
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 py-3 text-sm">
+                    <span class="text-gray-700">${escapeHtml(item.product_name)} <span class="text-gray-500">× ${escapeHtml(item.quantity)}</span></span>
+                    <span class="whitespace-nowrap font-medium text-gray-800">${money(item.line_total)}</span>
+                </div>
+            `).join('');
+            const fullAddress = [address.province, address.city, address.street, address.zip_code]
+                .filter(Boolean).map(escapeHtml).join('، ');
+            const paid = isPaid(order.status_payment);
+            const finalPrice = receipt.final_price ?? receipt.total_price ?? 0;
+
+            return `
+                <article class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                    <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <h2 class="font-bold text-gray-800">سفارش شماره ${escapeHtml(order.id)}</h2>
+                            <p class="mt-1 text-xs text-gray-500">تاریخ ثبت: ${escapeHtml(dateText(order.created_at))}</p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">${escapeHtml(buyLabel(order.status_buy))}</span>
+                            <span class="rounded-full px-3 py-1 text-xs font-semibold ${paymentClass(order.status_payment)}">${paymentLabel(order.status_payment)}</span>
+                        </div>
+                    </div>
+                    <div class="mb-4 divide-y divide-gray-100">
+                        ${items || '<p class="py-3 text-sm text-gray-500">موردی برای این سفارش ثبت نشده است.</p>'}
+                    </div>
+                    <div class="flex flex-wrap items-end justify-between gap-4 border-t border-gray-100 pt-4">
+                        <div class="text-sm text-gray-500">
+                            <p class="font-semibold text-gray-700">آدرس تحویل</p>
+                            <p class="mt-1">${fullAddress || 'آدرس ثبت نشده'}</p>
+                            ${receipt.discount_code ? `<p class="mt-1">کد تخفیف: ${escapeHtml(receipt.discount_code)}</p>` : ''}
+                        </div>
+                        <div class="text-left">
+                            <p class="text-xs text-gray-500">مبلغ نهایی سفارش</p>
+                            <p class="text-lg font-bold text-pink-700">${money(finalPrice)}</p>
+                            ${paid
+                                ? '<span class="mt-2 inline-block text-xs font-semibold text-green-700">این سفارش تسویه شده است</span>'
+                                : `<button type="button" data-order-id="${escapeHtml(order.id)}" class="payment-placeholder mt-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600">پرداخت این سفارش</button>`}
+                        </div>
+                    </div>
+                </article>
+            `;
+        }).join('');
+
+        list.querySelectorAll('.payment-placeholder').forEach((button) => {
+            button.addEventListener('click', () => {
+                alert(`سفارش شماره ${button.dataset.orderId} ثبت شده و محفوظ است؛ اما درگاه پرداخت آنلاین هنوز به پروژه متصل نشده است. وضعیت سفارش تغییری نکرده است.`);
+            });
+        });
+    }
+
+    async function loadOrders() {
+        const token = localStorage.getItem('access_token');
+        if (!token) {
+            window.location.href = '/sign_in/?next=' + encodeURIComponent('/order_history/');
+            return;
+        }
+        try {
+            const response = await fetch('/orders_api/history/', {
+                headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' }
+            });
+            if (response.status === 401) {
+                window.location.href = '/sign_in/?next=' + encodeURIComponent('/order_history/');
+                return;
+            }
+            if (!response.ok) throw new Error('دریافت تاریخچه سفارش‌ها ناموفق بود.');
+            const data = await response.json();
+            renderOrders(data.orders || []);
+        } catch (error) {
+            errorBox.textContent = error.message || 'خطا در دریافت سفارش‌ها.';
+            errorBox.classList.remove('hidden');
+        } finally {
+            loading.classList.add('hidden');
+        }
+    }
+    loadOrders();
+})();
 </script>
 {% endblock main %}
 {% include 'footer.html' %}

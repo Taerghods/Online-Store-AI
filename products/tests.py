@@ -3,7 +3,7 @@ from .models import *
 
 
 class CategoryTest(TestCase):
-    def setup(self):
+    def setUp(self):
         self.root = Category.objects.create(name="Root", slug="root",)
         self.child = Category.objects.create(name="Child", slug="child", parent=self.root, is_sub_category=True)
 
@@ -29,9 +29,17 @@ class ProductTests(TestCase):
 
 class DiscountModelTest(TestCase):
     def setUp(self):
-        self.product = Product.objects.create(name="Test Product", price=100)
+        self.product = Product.objects.create(
+            name="Test Product",
+            brand="Test Brand",
+            stock=10,
+            price=100,
+        )
         self.discount = Discount.objects.create(product=self.product, discount=20,)
 
     def test_default_expires_at(self):
         self.assertIsNotNone(self.discount.expires_at)
-        self.assertEqual(self.discount.expires_at, now() + timedelta(days=30))
+        expected_min = now() + timedelta(days=30) - timedelta(seconds=2)
+        expected_max = now() + timedelta(days=30) + timedelta(seconds=2)
+        self.assertGreaterEqual(self.discount.expires_at, expected_min)
+        self.assertLessEqual(self.discount.expires_at, expected_max)

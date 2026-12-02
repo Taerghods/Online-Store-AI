@@ -1,4 +1,5 @@
 import json
+from rest_framework.exceptions import ValidationError
 from django.contrib.auth import login, logout
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status
@@ -6,10 +7,49 @@ from rest_framework.generics import GenericAPIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.db import transaction
+from orders.models import Cart
+from products.models import Product
 from .serializer import *
 from ...otp_redis import generate_otp, verify_otp
 from ...redis_client import redis_client
 from accounts.tasks import send_otp_task
+
+
+def merge_guest_cart(request, user):
+    cart_cookie = request.COOKIES.get("cart")
+
+    if not cart_cookie:
+        return True
+
+    try:
+        guest_items = json.loads(cart_cookie)
+
+        if not isinstance(guest_items, list):
+            return False
+
+        with transaction.atomic():
+            for item in guest_items:
+                if not isinstance(item, dict):
+                    raise ValueError
+
+                product_id = item.get("product_id")
+                quantity = item.get("quantity")
+
+                if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity < 1:
+                    raise ValueError
+
+                product = Product.objects.get(pk=product_id)
+                cart_item, created = Cart.objects.get_or_create(user=user, product=product, defaults={"quantity": quantity})
+
+                if not created:
+                    cart_item.quantity += quantity
+                    cart_item.save()
+
+        return True
+
+    except (ValueError, TypeError, Product.DoesNotExist, ValidationError, json.JSONDecodeError):
+        return False
 
 
 class VerifyOtpAPIView(APIView):
@@ -95,9 +135,19 @@ class SignInPassAPIView(APIView):
         if serializer.is_valid():
             user = serializer.validated_data["user"]
             token = serializer.validated_data["token"]
+
+            if not merge_guest_cart(request, user):
+                return Response({"detail": "انتقال سبد خرید ممکن نشد؛ موجودی محصولات را بررسی کنید."}, status=status.HTTP_400_BAD_REQUEST)
+
             user.backend = 'accounts.backends.EmailBackend'
             login(request, user)
-            return Response({"message": "Login successful.", "token": token}, status=status.HTTP_200_OK)
+
+            response = Response({"message": "Login successful.", "token": token}, status=status.HTTP_200_OK)
+
+            if request.COOKIES.get("cart"):
+                response.delete_cookie("cart", samesite="Lax")
+
+            return response
         return Response(serializer.errors, status=status.HTTP_401_UNAUTHORIZED)
 
 
@@ -129,9 +179,18 @@ class SignInOtpAPIView(APIView):
         if serializer.is_valid():
             user = serializer.validated_data["user"]
             token = serializer.validated_data["token"]
+            if not merge_guest_cart(request, user):
+                return Response({"detail": "انتقال سبد خرید ممکن نشد؛ موجودی محصولات را بررسی کنید."}, status=status.HTTP_400_BAD_REQUEST)
+
             user.backend = 'accounts.backends.OTPBackend'
             login(request, user)
-            return Response({"message": "Login successful.", "token": token}, status=status.HTTP_200_OK)
+
+            response = Response({"message": "Login successful.", "token": token}, status=status.HTTP_200_OK)
+
+            if request.COOKIES.get("cart"):
+                response.delete_cookie("cart", samesite="Lax")
+
+            return response
         return Response(serializer.errors, status=status.HTTP_401_UNAUTHORIZED)
 
 

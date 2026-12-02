@@ -106,7 +106,7 @@
   document.getElementById("password-form").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
-      const response = await fetch('http://127.0.0.1:8000/accounts_api/SignInPassAPI/', {
+      const response = await fetch('/accounts_api/SignInPassAPI/', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
@@ -137,7 +137,7 @@
     const email = document.getElementById("email_step1").value;
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/accounts_api/SendOtpAPI/', {
+      const response = await fetch('/accounts_api/SendOtpAPI/', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({email})
@@ -161,7 +161,7 @@
   document.getElementById("otp-form").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
-      const response = await fetch('http://127.0.0.1:8000/accounts_api/SignInOtpAPI/', {
+      const response = await fetch('/accounts_api/SignInOtpAPI/', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json'

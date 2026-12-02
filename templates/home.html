@@ -140,33 +140,14 @@
 
     // تابع برای رفرش توکن
     async function refreshToken() {
-        const refreshToken = localStorage.getItem('refresh_token');
-        if (!refreshToken) {
-            showLoginModal();
-            return false;
-        }
+    // No refresh endpoint is registered in this project; avoid a guaranteed 404.
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    if (typeof showLoginModal === 'function') showLoginModal();
+    return false;
+}
 
-        try {
-            const response = await fetch('http://127.0.0.1:8000/accounts_api/token/refresh/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ refresh: refreshToken })
-            });
-
-            if (!response.ok) throw new Error('Failed to refresh token');
-
-            const data = await response.json();
-            localStorage.setItem('access_token', data.access);
-            return true;
-        } catch (error) {
-            localStorage.removeItem('access_token');
-            localStorage.removeItem('refresh_token');
-            showLoginModal();
-            return false;
-        }
-    }
-
-    // تابع برای ارسال درخواست با مدیریت توکن
+// تابع برای ارسال درخواست با مدیریت توکن
     async function fetchWithAuth(url, options = {}) {
         options.headers = options.headers || {};
         const token = localStorage.getItem('access_token');
@@ -234,7 +215,7 @@
             currentCategoriesState.breadcrumb = [];
             updateBreadcrumb();
 
-            const response = await fetch('http://127.0.0.1:8000/products_api/category/');
+            const response = await fetch('/products_api/category/');
             if (!response.ok) throw new Error('خطا در بارگذاری دسته‌بندی‌ها');
 
             const categories = await response.json();
@@ -256,7 +237,7 @@
             currentCategoriesState.breadcrumb.push({ id: parentId, name: parentName });
             updateBreadcrumb();
 
-            const response = await fetch(`http://127.0.0.1:8000/products_api/category/?parent=${parentId}`);
+            const response = await fetch(`/products_api/category/?parent=${parentId}`);
             if (!response.ok) throw new Error('خطا در بارگذاری زیردسته‌ها');
 
             const subCategories = await response.json();
@@ -406,7 +387,7 @@
     // تابع برای دریافت تعداد کل محصولات
     async function getTotalProductsCount() {
         try {
-            const response = await fetch('http://127.0.0.1:8000/products_api/product-count/');
+            const response = await fetch('/products_api/product-count/');
             if (!response.ok) throw new Error('خطا در دریافت تعداد محصولات');
 
             const data = await response.json();
@@ -456,6 +437,10 @@
     // تابع برای بارگذاری محصولات
     async function loadProducts(categoryId) {
         try {
+            // Always refresh the server-side cart before building product cards.
+            // This prevents stale/empty quantities after returning from order history
+            // or switching back to the product list.
+            await loadCartItems();
             document.getElementById('loading-spinner').classList.remove('hidden');
             document.getElementById('no-products').classList.add('hidden');
 
@@ -465,8 +450,8 @@
             currentCategoriesState.currentCategory = categoryId;
 
             let apiUrl = categoryId === 'all'
-                ? 'http://127.0.0.1:8000/products_api/product/'
-                : `http://127.0.0.1:8000/products_api/productsByCategory/${categoryId}/`;
+                ? '/products_api/product/'
+                : `/products_api/productsByCategory/${categoryId}/`;
 
             const response = await fetch(apiUrl);
             if (!response.ok) throw new Error('خطا در بارگذاری محصولات');
@@ -486,8 +471,10 @@
                 productCard.className = 'product-card bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition duration-300';
                 productCard.setAttribute('data-product-id', product.id);
 
-                const imagesHtml = product.product_images?.length > 0
-                    ? `<img src="${product.product_images[0]}" alt="${product.name}" class="w-full h-48 object-cover">`
+                const productImages = Array.isArray(product.product_images) ? product.product_images : [];
+                const firstProductImage = productImages.find(image => typeof image === 'string' && image.trim()) || '';
+                const imagesHtml = firstProductImage
+                    ? `<img src="${firstProductImage}" alt="${product.name || ''}" class="w-full h-48 object-cover">`
                     : '';
 
                 const discountHtml = product.discount
@@ -582,7 +569,7 @@
         try {
             const csrfToken = getCookie('csrftoken');
 
-            const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            const response = await fetchWithAuth('/orders_api/cart/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -647,7 +634,7 @@
             let response;
 
             if (currentQuantity === 1) {
-                response = await fetchWithAuth(`http://127.0.0.1:8000/orders_api/cart/${productId}/`, {
+                response = await fetchWithAuth(`/orders_api/cart/${productId}/`, {
                     method: 'DELETE',
                     headers: {
                         'X-CSRFToken': csrfToken
@@ -655,7 +642,7 @@
                     credentials: 'include'
                 });
             } else {
-                response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+                response = await fetchWithAuth('/orders_api/cart/', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -716,7 +703,7 @@
         try {
             const csrfToken = getCookie('csrftoken');
 
-            const response = await fetchWithAuth(`http://127.0.0.1:8000/orders_api/cart/${productId}/`, {
+            const response = await fetchWithAuth(`/orders_api/cart/${productId}/`, {
                 method: 'DELETE',
                 headers: {
                     'X-CSRFToken': csrfToken
@@ -791,14 +778,14 @@
     async function loadCartItems() {
         const cartItemsContainer = document.getElementById('cart-items');
         const cartTotalContainer = document.getElementById('cart-total');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const showInitialLoader = cartItemsContainer.children.length === 0;
 
-        cartItemsContainer.innerHTML = '';
-        cartTotalContainer.innerHTML = '';
+        // Keep the currently displayed cart visible while refreshing it.
+        if (showInitialLoader) loadingSpinner.classList.remove('hidden');
 
         try {
-            document.getElementById('loading-spinner').classList.remove('hidden');
-
-            const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            const response = await fetchWithAuth('/orders_api/cart/', {
                 method: 'GET',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include'
@@ -810,106 +797,116 @@
             }
 
             const cart = await response.json();
-            cartQuantities = {};
+            const items = Array.isArray(cart.items) ? cart.items : [];
+            const nextQuantities = {};
+            const fragment = document.createDocumentFragment();
 
-            if (cart.items.length > 0) {
-                cart.items.forEach(item => {
-                    cartQuantities[item.product_id] = item.quantity;
+            items.forEach(item => {
+                const product = item.product && typeof item.product === 'object' ? item.product : {};
+                const productId = Number(product.id ?? item.product_id);
+                const quantity = Number(item.quantity) || 0;
+                if (!productId || quantity <= 0) return;
 
-                    const itemDiv = document.createElement('div');
-                    itemDiv.className = 'flex items-center justify-between p-4 bg-gray-50 rounded-lg';
+                nextQuantities[productId] = quantity;
+                const productImages = Array.isArray(product.product_images) ? product.product_images : [];
+                const imageSrc = productImages.find(image => typeof image === 'string' && image.trim()) || '';
+                const unitPrice = Number(product.price) || 0;
+                const totalPrice = Number(item.total_price) || unitPrice * quantity;
 
-                    const imageSrc = item.product.product_images?.length > 0
-                        ? item.product.product_images[0]
-                        : '';
-
-                    itemDiv.innerHTML = `
-                        <div class="flex items-center">
-                            <img src="${imageSrc}" alt="${item.product.name}" class="w-16 h-16 object-cover rounded mr-4">
-                            <div>
-                                <h3 class="text-lg font-semibold">${item.product.name}</h3>
-                                <p class="text-gray-600">قیمت: ${item.product.price.toLocaleString()} تومان</p>
-                                <p class="text-gray-600">تعداد: ${item.quantity}</p>
-                            </div>
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'flex items-center justify-between p-4 bg-gray-50 rounded-lg';
+                itemDiv.innerHTML = `
+                    <div class="flex items-center">
+                        ${imageSrc ? `<img src="${imageSrc}" alt="${product.name || ''}" class="w-16 h-16 object-cover rounded mr-4">` : '<div class="w-16 h-16 bg-gray-100 rounded mr-4"></div>'}
+                        <div>
+                            <h3 class="text-lg font-semibold">${product.name || 'محصول'}</h3>
+                            <p class="text-gray-600">قیمت: ${unitPrice.toLocaleString()} تومان</p>
+                            <p class="text-gray-600">تعداد: ${quantity}</p>
                         </div>
-                        <div class="flex items-center">
-                            <div class="flex items-center border rounded-lg overflow-hidden">
-                                <button class="px-3 py-1 bg-gray-200 hover:bg-gray-300"
-                                        onclick="updateCartItem(${item.product_id}, ${item.quantity - 1})">
-                                    <i class="fas fa-minus"></i>
-                                </button>
-                                <span class="px-3 py-1 bg-white">${item.quantity}</span>
-                                <button class="px-3 py-1 bg-gray-200 hover:bg-gray-300"
-                                        onclick="updateCartItem(${item.product_id}, ${item.quantity + 1})">
-                                    <i class="fas fa-plus"></i>
-                                </button>
-                            </div>
-                            <span class="text-lg font-bold ml-4">${item.total_price.toLocaleString()} تومان</span>
-                            <button class="ml-4 text-red-600 hover:text-red-800"
-                                    onclick="removeFromCart(${item.product_id})">
-                                <i class="fas fa-trash"></i>
+                    </div>
+                    <div class="flex items-center">
+                        <div class="flex items-center border rounded-lg overflow-hidden">
+                            <button type="button" class="px-3 py-1 bg-gray-200 hover:bg-gray-300" onclick="updateCartItem(${productId}, ${quantity - 1})">
+                                <i class="fas fa-minus"></i>
+                            </button>
+                            <span class="px-3 py-1 bg-white">${quantity}</span>
+                            <button type="button" class="px-3 py-1 bg-gray-200 hover:bg-gray-300" onclick="updateCartItem(${productId}, ${quantity + 1})">
+                                <i class="fas fa-plus"></i>
                             </button>
                         </div>
-                    `;
+                        <span class="text-lg font-bold ml-4">${totalPrice.toLocaleString()} تومان</span>
+                        <button type="button" class="ml-4 text-red-600 hover:text-red-800" onclick="removeFromCart(${productId})">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                `;
+                fragment.appendChild(itemDiv);
+            });
 
-                    cartItemsContainer.appendChild(itemDiv);
-                });
-
-                cartTotalContainer.innerHTML = `مجموع: ${cart.total.toLocaleString()} تومان`;
+            cartQuantities = nextQuantities;
+            if (fragment.childNodes.length) {
+                cartItemsContainer.replaceChildren(fragment);
             } else {
                 cartItemsContainer.innerHTML = '<p class="text-gray-500">سبد خرید شما خالی است.</p>';
             }
 
-            // به‌روزرسانی دکمه‌های تمام محصولات
-            Object.keys(cartQuantities).forEach(productId => {
-                updateProductCardButtons(parseInt(productId));
+            cartTotalContainer.textContent = `مجموع: ${(Number(cart.total) || 0).toLocaleString()} تومان`;
+
+            // Synchronize every currently rendered product card, including products
+            // removed from the cart (their quantity must return to zero).
+            document.querySelectorAll('.product-card[data-product-id]').forEach(card => {
+                const productId = Number(card.dataset.productId);
+                if (Number.isInteger(productId) && productId > 0) {
+                    updateProductCardButtons(productId);
+                }
             });
         } catch (error) {
             console.error('Load Cart Items - Error:', error.message);
             showError(error.message);
-
-            cartItemsContainer.innerHTML = '<p class="text-red-500">خطا در بارگذاری سبد خرید</p>';
+            // Do not blank an already rendered cart when a background refresh fails.
+            if (showInitialLoader) {
+                cartItemsContainer.innerHTML = '<p class="text-red-500">خطا در بارگذاری سبد خرید</p>';
+            }
         } finally {
-            document.getElementById('loading-spinner').classList.add('hidden');
+            if (showInitialLoader) loadingSpinner.classList.add('hidden');
         }
     }
 
+    const cartUpdateLocks = new Set();
+
     // تابع برای به‌روزرسانی تعداد آیتم در سبد خرید
     async function updateCartItem(productId, newQuantity) {
-        if (!productId) {
-            showError('شناسه محصول نامعتبر است');
+        productId = Number(productId);
+        newQuantity = Number(newQuantity);
+        if (!productId || !Number.isInteger(newQuantity)) {
+            showError('شناسه محصول یا تعداد نامعتبر است');
             return;
         }
+        if (cartUpdateLocks.has(productId)) return;
 
         const stockAvailable = productStocks[productId] || 0;
-
         if (newQuantity > stockAvailable) {
             showError(`موجودی کافی نیست. موجودی: ${stockAvailable}`);
             return;
         }
-
         if (newQuantity <= 0) {
             await removeFromCart(productId);
             return;
         }
 
+        const currentQuantity = cartQuantities[productId] || 0;
+        const deltaQuantity = newQuantity - currentQuantity;
+        if (deltaQuantity === 0) return;
+
+        cartUpdateLocks.add(productId);
         try {
-            const csrfToken = getCookie('csrftoken');
-            const currentQuantity = cartQuantities[productId] || 0;
-            const deltaQuantity = newQuantity - currentQuantity;
-
-            if (deltaQuantity === 0) return;
-
-            const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            const response = await fetchWithAuth('/orders_api/cart/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRFToken': csrfToken
+                    'X-CSRFToken': getCookie('csrftoken')
                 },
-                body: JSON.stringify({
-                    product_id: productId,
-                    quantity: deltaQuantity
-                }),
+                body: JSON.stringify({ product_id: productId, quantity: deltaQuantity }),
                 credentials: 'include'
             });
 
@@ -919,14 +916,14 @@
             }
 
             const data = await response.json();
-            cartQuantities[productId] = data.item?.quantity || newQuantity;
-
+            cartQuantities[productId] = Number(data.item?.quantity ?? newQuantity);
             updateProductCardButtons(productId);
-            updateCartCount();
-            await loadCartItems();
+            await Promise.all([loadCartItems(), updateCartCount()]);
         } catch (error) {
             console.error('Update Cart Item - Error:', error.message);
             showError(error.message);
+        } finally {
+            cartUpdateLocks.delete(productId);
         }
     }
 
@@ -936,7 +933,7 @@
         if (!cartCountElement) return;
 
         try {
-            const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            const response = await fetchWithAuth('/orders_api/cart/', {
                 method: 'GET',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include'
@@ -962,7 +959,7 @@
         try {
             document.getElementById('loading-spinner').classList.remove('hidden');
 
-            const response = await fetchWithAuth('http://127.0.0.1:8000/accounts/api/v1/addresses/', {
+            const response = await fetchWithAuth('/accounts_api/address/', {
                 method: 'GET',
                 headers: { 'Content-Type': 'application/json' }
             });
@@ -1021,7 +1018,7 @@
             loadProducts(currentCategoriesState.currentCategory || 'all');
         });
 
-        cartTab.addEventListener('click', () => {
+        cartTab.addEventListener('click', async () => {
             cartTab.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
             productsTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
             checkoutTab.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
@@ -1030,7 +1027,8 @@
             productsContainer.classList.add('hidden');
             checkoutContainer.classList.add('hidden');
 
-            loadCartItems();
+            // Wait for the latest cart response before leaving the tab in view.
+            await loadCartItems();
         });
 
         checkoutTab.addEventListener('click', () => {
@@ -1066,9 +1064,16 @@
         newAddressForm.classList.toggle('hidden');
     });
 
+    // Prevent duplicate checkout submissions while the request is in flight.
+    let checkoutSubmitting = false;
+
     // تابع برای ثبت سفارش
     document.getElementById('checkout-form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (checkoutSubmitting) return;
+        checkoutSubmitting = true;
+        const submitButton = document.querySelector('#checkout-form button[type="submit"]');
+        if (submitButton) { submitButton.disabled = true; submitButton.dataset.originalText = submitButton.textContent; submitButton.textContent = 'در حال ثبت...'; }
         const addressId = document.getElementById('address-select').value;
         const newProvince = document.getElementById('new-province').value;
         const newCity = document.getElementById('new-city').value;
@@ -1079,7 +1084,7 @@
         const cartItems = [];
         try {
             console.log('Fetching cart for checkout');
-            const cartResponse = await fetchWithAuth('http://127.0.0.1:8000/orders_api/cart/', {
+            const cartResponse = await fetchWithAuth('/orders_api/cart/', {
                 method: 'GET',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include'
@@ -1100,13 +1105,16 @@
             console.log('Cart for Checkout - API Response:', cart);
             cart.items.forEach(item => {
                 cartItems.push({
-                    product_id: item.product_id,
-                    quantity: item.quantity
+                    product_id: Number(item.product_id ?? item.product?.id),
+                    quantity: Number(item.quantity)
                 });
             });
             if (cartItems.length === 0) {
                 showError('سبد خرید خالی است');
                 return;
+            }
+            if (cartItems.some(item => !Number.isInteger(item.product_id) || item.product_id <= 0 || !Number.isInteger(item.quantity) || item.quantity <= 0)) {
+                throw new Error('اطلاعات محصولات سبد خرید معتبر نیست؛ صفحه را تازه‌سازی کنید.');
             }
             const data = {
                 cart_items: cartItems,
@@ -1125,14 +1133,27 @@
                 showError('لطفاً یک آدرس انتخاب کنید یا آدرس جدید وارد کنید');
                 return;
             }
+            const checkoutPayload = JSON.stringify(data);
+            const storedFingerprint = sessionStorage.getItem('checkoutPayloadFingerprint');
+            let checkoutKey = sessionStorage.getItem('checkoutIdempotencyKey');
+
+            if (!checkoutKey || storedFingerprint !== checkoutPayload) {
+                checkoutKey = (window.crypto && typeof window.crypto.randomUUID === 'function')
+                    ? window.crypto.randomUUID()
+                    : `${Date.now()}-${Math.random().toString(36).slice(2)}`.slice(0, 64);
+                sessionStorage.setItem('checkoutIdempotencyKey', checkoutKey);
+                sessionStorage.setItem('checkoutPayloadFingerprint', checkoutPayload);
+            }
+
             console.log('Submitting checkout with data:', data);
-            const response = await fetchWithAuth('http://127.0.0.1:8000/orders_api/checkout/', {
+            const response = await fetchWithAuth('/orders_api/checkout/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRFToken': csrfToken
+                    'X-CSRFToken': csrfToken,
+                    'Idempotency-Key': checkoutKey
                 },
-                body: JSON.stringify(data),
+                body: checkoutPayload,
                 credentials: 'include'
             });
             if (!response.ok) {
@@ -1157,6 +1178,8 @@
                 throw new Error(errorMessage);
             }
             const result = await response.json();
+            sessionStorage.removeItem('checkoutIdempotencyKey');
+            sessionStorage.removeItem('checkoutPayloadFingerprint');
             console.log('Checkout - API Response:', result);
             showError('سفارش با موفقیت ثبت شد');
             cartQuantities = {};
@@ -1167,14 +1190,33 @@
         } catch (error) {
             console.error('Checkout - Error:', error.message);
             showError(error.message);
+        } finally {
+            checkoutSubmitting = false;
+            if (submitButton) { submitButton.disabled = false; submitButton.textContent = submitButton.dataset.originalText || 'ثبت سفارش'; }
         }
     });
 
     // مقداردهی اولیه
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
         setupTabs();
         loadMainCategories();
-        loadProducts('all');
+        // Load cart state before rendering products so saved quantities are visible
+        // immediately instead of appearing only after the first + / - click.
+        await loadCartItems();
+        await loadProducts('all');
+        updateCartCount();
+    });
+
+    // Browsers may restore the home page from the back/forward cache when the
+    // customer returns from order history. In that case DOMContentLoaded does
+    // not run again, so explicitly refresh cart quantities and product controls.
+    window.addEventListener('pageshow', async () => {
+        // Re-read the cart whenever this page becomes active, including normal
+        // navigation back from order history (not only BFCache restoration).
+        await loadCartItems();
+        if (document.getElementById('products-container').children.length) {
+            await loadProducts(currentCategoriesState.currentCategory || 'all');
+        }
         updateCartCount();
     });
 </script>

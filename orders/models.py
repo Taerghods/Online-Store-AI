@@ -4,7 +4,7 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 from rest_framework.exceptions import ValidationError
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import F
 from accounts.models import CustomUser
 from products.models import Product, Discount
@@ -77,6 +77,16 @@ class Order(TimeMixin):
     snapping_city = models.CharField(max_length=255, null=True, blank=True)
     snapping_street = models.CharField(max_length=255, null=True, blank=True)
     snapping_zip_code = models.CharField(max_length=255, null=True, blank=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
+    idempotency_request_hash = models.CharField(max_length=64, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "idempotency_key"],
+                name="unique_order_idempotency_per_user",
+            ),
+        ]
 
     def __str__(self):
         return f"Order {self.id} - {self.user.username}"
@@ -187,3 +197,53 @@ class Receipt(TimeMixin):
 
     def __str__(self):
         return f"Receipt for Order {self.order.id} - Total: {self.total_price}"
+
+
+class Payment(TimeMixin):
+    STATUS_PENDING = "pending"
+    STATUS_PAID = "paid"
+    STATUS_FAILED = "failed"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, _("در انتظار پرداخت")),
+        (STATUS_PAID, _("پرداخت موفق")),
+        (STATUS_FAILED, _("پرداخت ناموفق")),
+    ]
+
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.PROTECT,
+        related_name="payments",
+        verbose_name=_("سفارش"),
+    )
+    amount_toman = models.PositiveBigIntegerField(
+        verbose_name=_("مبلغ به تومان")
+    )
+    amount_rial = models.PositiveBigIntegerField(
+        verbose_name=_("مبلغ به ریال")
+    )
+    authority = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    ref_id = models.CharField(max_length=64, blank=True, default="")
+    status = models.CharField(
+        max_length=12,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING,
+        db_index=True,
+    )
+    gateway_code = models.IntegerField(null=True, blank=True)
+    gateway_message = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["order", "status"]),
+        ]
+
+    def __str__(self):
+        return f"Payment {self.pk} - Order {self.order_id} - {self.status}"

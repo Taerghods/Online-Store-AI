@@ -21,21 +21,22 @@
       </div>
 
       <nav class="hidden md:flex space-x-8 items-center lg:space-x-14">
-        <i class="fas fa-home text-xl" onclick="window.location.href='/'"></i>
-        <i class="fas fa-shopping-cart text-xl cursor-pointer" onclick="window.location.href='/test'"></i><span id="cart-count">0</span>
+        <i class="fas fa-home text-xl cursor-pointer" onclick="window.location.href='/'"></i>
+        <i class="fas fa-shopping-cart text-xl cursor-pointer" onclick="window.location.href='/test'" title="سبد خرید"></i><span id="cart-count">0</span>
 
           {% if user.is_authenticated %}
+            <a href="/order_history/" class="text-sm font-medium text-gray-700 hover:text-pink-600 whitespace-nowrap">سفارش‌های من</a>
             <div class="flex items-center space-x-2">
                 <span class="text-gray-700 font-medium">Hi {{ user.username }}</span>
-                <i class="fas fa-user-circle text-xl" onclick="window.location.href='/panel_customer'"></i>
+                <i class="fas fa-user-circle text-xl cursor-pointer" onclick="window.location.href='/panel_customer'"></i>
             </div>
-            <i class="fas fa-sign-out-alt text-xl" onclick="SignOut()"></i>
+            <i class="fas fa-sign-out-alt text-xl cursor-pointer" onclick="SignOut()"></i>
           {% else %}
-            <i class="fas fa-sign-in-alt text-xl" onclick="window.location.href='/sign_in'"></i>
+            <i class="fas fa-sign-in-alt text-xl cursor-pointer" onclick="window.location.href='/sign_in'" title="ورود"></i>
           {% endif %}
 
           {% if user.is_staff %}
-            <i class="fas fa-user-cog text-xl cursor-pointer" onclick="window.location.href='/admin'"></i>
+            <i class="fas fa-user-cog text-xl cursor-pointer" onclick="window.location.href='/admin'" title="مدیریت"></i>
           {% endif %}
 
         <div class="flex items-center space-x-2">
@@ -47,7 +48,6 @@
   </div>
 </section>
 <script>
-<!-- Language Switch Script -->
     function changeLanguage(language) {
         var form = document.createElement('form');
         form.action = '{% url "set_language" %}';
@@ -57,108 +57,69 @@
         languageInput.name = 'language';
         languageInput.value = language;
         form.appendChild(languageInput);
-
         var csrfToken = document.createElement('input');
         csrfToken.type = 'hidden';
         csrfToken.name = 'csrfmiddlewaretoken';
         csrfToken.value = '{{ csrf_token }}';
         form.appendChild(csrfToken);
-
         document.body.appendChild(form);
         form.submit();
     }
 
     async function SignOut() {
-        // 1. دریافت توکن از localStorage
         const token = localStorage.getItem('access_token');
         const csrfToken = getCookie('csrftoken');
-
         if (!token) {
-            console.error('No token found - redirecting to login');
             window.location.href = '/sign_in/';
             return;
-    }
-
-    try {
-        // 2. ارسال درخواست logout به سرور
-        const response = await fetch('http://127.0.0.1:8000/accounts_api/SignOutAPI/', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
-            },
-            credentials: 'include'
-        });
-
-        // 3. بررسی پاسخ سرور
-        if (response.ok) {
-            // پاک کردن توکن‌ها از localStorage
+        }
+        try {
+            const response = await fetch('http://127.0.0.1:8000/accounts_api/SignOutAPI/', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                credentials: 'include'
+            });
             localStorage.removeItem('access_token');
             localStorage.removeItem('refresh_token');
-
-            // ریدایرکت به صفحه اصلی
-            window.location.href = 'http://127.0.0.1:8000/';
-        } else {
-            console.error('Logout failed with status:', response.status);
-            // حتی اگر سرور جواب نداد، توکن‌ها را پاک کنید
+            window.location.href = response.ok ? 'http://127.0.0.1:8000/' : 'http://127.0.0.1:8000/sign_in/';
+        } catch (error) {
             localStorage.removeItem('access_token');
             localStorage.removeItem('refresh_token');
             window.location.href = 'http://127.0.0.1:8000/sign_in/';
         }
-    } catch (error) {
-        console.error('Error during logout:', error);
-        // در صورت خطا هم توکن‌ها را پاک کنید
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        window.location.href = 'http://127.0.0.1:8000/sign_in/';
-    }
     }
 
-    // تابع کمکی برای دریافت CSRF Token از کوکی‌ها
     function getCookie(name) {
         const value = `; ${document.cookie}`;
         const parts = value.split(`; ${name}=`);
         if (parts.length === 2) return parts.pop().split(';').shift();
     }
 
-    // تابع برای بررسی وضعیت لاگین کاربر
     function checkAuthStatus() {
         const token = localStorage.getItem('access_token');
-        if (token) {
-            // اگر توکن وجود دارد، اطلاعات کاربر را از سرور بگیرید
-            fetchUserData();
-        }
+        if (token) fetchUserData();
     }
 
-    // تابع برای دریافت اطلاعات کاربر
     async function fetchUserData() {
         try {
             const response = await fetchWithAuth('http://127.0.0.1:8000/accounts_api/user/', {
-                headers: {
-                    'Content-Type': 'application/json'
-                }
+                headers: { 'Content-Type': 'application/json' }
             });
-            if (response.ok) {
-                const userData = await response.json();
-                updateHeader(userData);
-            } else {
-                updateHeader(null); // حالت پیش‌فرض برای کاربر وارد نشده
-            }
+            if (response.ok) updateHeader(await response.json());
+            else updateHeader(null);
         } catch (error) {
             console.error('Error fetching user data:', error);
-            updateHeader(null); // حالت پیش‌فرض در صورت خطا
+            updateHeader(null);
         }
     }
 
-    // تابع برای آپدیت هدر
     function updateHeader(userData) {
         const authSection = document.querySelector('nav .flex.items-center.space-x-2');
-        if (!authSection) {
-            console.warn('Auth section not found in DOM');
-            return;
-        }
-
+        if (!authSection) return;
         if (userData && userData.username) {
             authSection.innerHTML = `
                 <span class="text-gray-700 font-medium">Hi ${userData.username}!</span>
@@ -168,7 +129,6 @@
         }
     }
 
-    // هنگام بارگذاری صفحه وضعیت را بررسی کنید
     document.addEventListener('DOMContentLoaded', checkAuthStatus);
 </script>
 {% endblock header %}

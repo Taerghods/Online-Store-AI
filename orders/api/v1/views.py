@@ -8,6 +8,14 @@ from products.models import Product, Discount
 from rest_framework.exceptions import ValidationError
 from decimal import Decimal
 import json
+import hashlib
+from django.db import transaction, IntegrityError
+from accounts.models import Address
+from django.conf import settings
+from django.shortcuts import redirect
+from orders.models import Order, Receipt, Payment
+from orders.services.zarinpal import (ZarinPalError, request_payment, verify_payment, start_pay_url)
+
 
 
 COOKIE_MAX_AGE = 30 * 24 * 60 * 60  # 30 روز
@@ -28,19 +36,32 @@ class CartView(APIView):
         product_id = serializer.validated_data['product_id']
 
         if user:
-            cart_item, created = Cart.objects.get_or_create(
-                user=user, product=product, defaults={'quantity': 0}
-            )
-            cart_item.quantity += quantity
-            if cart_item.quantity <= 0:
-                cart_item.delete()
-            else:
-                cart_item.save()
+            cart_item = Cart.objects.filter(user=user, product=product).first()
+
+            if cart_item:
+                new_quantity = cart_item.quantity + quantity
+
+                if new_quantity <= 0:
+                    cart_item.delete()
+                else:
+                    cart_item.quantity = new_quantity
+                    try:
+                        cart_item.save()
+                    except ValidationError as e:
+                        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            elif quantity > 0:
+                try:
+                    Cart.objects.create(user=user, product=product, quantity=quantity)
+                except ValidationError as e:
+                    return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
             cart_items = Cart.objects.filter(user=user).select_related('product')
+            current_item = cart_items.filter(product=product).first()
+
             return Response({
                 'item': {
                     'product_id': product_id,
-                    'quantity': cart_item.quantity if cart_item.quantity > 0 else 0,
+                    'quantity': current_item.quantity if current_item else 0,
                     'product': {'name': product.name, 'price': product.price}
                 },
                 'total': sum(item.total_price for item in cart_items),
@@ -62,6 +83,14 @@ class CartView(APIView):
                     if quantity > 0:
                         cart_items.append({'product_id': product_id, 'quantity': quantity})
 
+                current_item = next(
+                    (item for item in cart_items if item['product_id'] == product_id),
+                    None
+                )
+
+                if current_item and current_item['quantity'] > product.stock_remaining:
+                    return Response(
+                        {'error': _('موجودی محصول کافی نیست. موجودی: %(stock)s') % {'stock': product.stock_remaining}}, status=status.HTTP_400_BAD_REQUEST)
                 product_ids = [item['product_id'] for item in cart_items]
                 products = Product.objects.filter(id__in=product_ids).prefetch_related('discount')
                 product_map = {p.id: p for p in products}
@@ -214,103 +243,489 @@ class CartView(APIView):
 class CheckoutView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def post(self, request):
-        serializer = OrderSerializer(data=request.data, context={'request': request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        user = request.user
-        discount_code = serializer.validated_data.get('discount_code')
-        snapping_province = serializer.validated_data.get('snapping_province')
-        snapping_city = serializer.validated_data.get('snapping_city')
-        snapping_street = serializer.validated_data.get('snapping_street')
-        snapping_zip_code = serializer.validated_data.get('snapping_zip_code')
-
-        # جمع‌آوری آیتم‌های سبد خرید
-        merged_items = {}
-
-        # ۱. آیتم‌های دائمی از دیتابیس
-        for cart_item in Cart.objects.filter(user=user).select_related('product'):
-            product_id = cart_item.product.id
-            merged_items[product_id] = {'quantity': cart_item.quantity, 'product_id': product_id}
-
-        # ۲. آیتم‌های موقت از کوکی
-        cart_cookie = request.COOKIES.get('cart', '[]')
-        try:
-            temp_cart = json.loads(cart_cookie)
-            temp_serializer = CartSerializer(data=temp_cart, many=True, context={'request': request})
-            if temp_serializer.is_valid():
-                for item in temp_serializer.validated_data:
-                    product = item['product']
-                    product_id = product.id
-                    quantity = item['quantity']
-                    if product_id in merged_items:
-                        merged_items[product_id]['quantity'] += quantity
-                    else:
-                        merged_items[product_id] = {'quantity': quantity, 'product_id': product_id}
-                    # به‌روزرسانی سبد خرید دائمی
-                    cart_item, created = Cart.objects.get_or_create(
-                        user=user, product=product, defaults={'quantity': quantity}
-                    )
-                    if not created:
-                        cart_item.quantity += quantity
-                        cart_item.save()
-            else:
-                return Response(temp_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        except json.JSONDecodeError:
-            return Response({'error': _('سبد خرید نامعتبر است.')}, status=status.HTTP_400_BAD_REQUEST)
-
-        if not merged_items:
-            return Response({'error': _('سبد خرید خالی است.')}, status=status.HTTP_400_BAD_REQUEST)
-
-        # بررسی و به‌روزرسانی موجودی محصولات
-        product_ids = [item['product_id'] for item in merged_items.values()]
-        products = Product.objects.filter(id__in=product_ids).select_for_update()
-        product_map = {p.id: p for p in products}
-        for item in merged_items.values():
-            product = product_map.get(item['product_id'])
-            if not product or item['quantity'] > product.stock_remaining:
-                raise ValidationError(
-                    f"موجودی محصول {product.name if product else item['product_id']} کافی نیست."
-                )
-            product.stock_remaining -= item['quantity']
-        Product.objects.bulk_update(products, ['stock_remaining'])
-
-        # ایجاد سفارش
-        order = Order.objects.create(
-            user=user,
-            snapping_province=snapping_province,
-            snapping_city=snapping_city,
-            snapping_street=snapping_street,
-            snapping_zip_code=snapping_zip_code
-        )
-
-        # ایجاد آیتم‌های سفارش
-        order_items = [
-            OrderItem(
-                order=order,
-                product=product_map[item['product_id']],
-                quantity=item['quantity']
-            )
-            for item in merged_items.values()
-        ]
-        OrderItem.objects.bulk_create(order_items)
-
-        # ایجاد رسید
-        receipt = Receipt.objects.create(order=order, discount_code=discount_code)
-
-        # پاک کردن سبد خرید
-        Cart.objects.filter(user=user).delete()
+    def _build_response(self, order, request, response_status):
+        receipt = Receipt.objects.get(order=order)
         response = Response({
             'order': OrderSerializer(order, context={'request': request}).data,
             'receipt': ReceiptSerializer(receipt).data
-        }, status=status.HTTP_201_CREATED)
-        response.set_cookie('cart', '[]', max_age=COOKIE_MAX_AGE, httponly=True, samesite='Lax')
+        }, status=response_status)
+        response.set_cookie(
+            'cart', '[]',
+            max_age=COOKIE_MAX_AGE,
+            httponly=True,
+            samesite='Lax'
+        )
         return response
 
+    def post(self, request):
+        user = request.user
+        idempotency_key = request.headers.get('Idempotency-Key', '').strip()
 
-class RecentModelViewSet(viewsets.ModelViewSet):
-    model = Receipt
-    queryset = model.objects.all()
+        if not idempotency_key or len(idempotency_key) > 64:
+            return Response(
+                {'error': 'هدر Idempotency-Key الزامی است و حداکثر ۶۴ کاراکتر دارد.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        raw_items = request.data.get('cart_items')
+        if not isinstance(raw_items, list) or not raw_items:
+            return Response(
+                {'error': 'سبد خرید خالی یا نامعتبر است.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        normalized_items = {}
+        try:
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    raise ValueError
+
+                raw_product_id = item.get('product_id')
+                raw_quantity = item.get('quantity')
+
+                if isinstance(raw_product_id, bool) or isinstance(raw_quantity, bool):
+                    raise ValueError
+
+                if not str(raw_product_id).isdigit() or not str(raw_quantity).isdigit():
+                    raise ValueError
+
+                product_id = int(raw_product_id)
+                quantity = int(raw_quantity)
+
+                if product_id <= 0 or quantity <= 0:
+                    raise ValueError
+
+                if product_id in normalized_items:
+                    raise ValueError
+
+                normalized_items[product_id] = quantity
+
+        except (TypeError, ValueError, OverflowError):
+            return Response(
+                {'error': 'شناسه محصول یا تعداد نامعتبر است؛ محصول تکراری نیز مجاز نیست.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        raw_address_id = request.data.get('address_id')
+        raw_new_address = request.data.get('new_address')
+        raw_discount_code = request.data.get('discount_code')
+
+        if raw_address_id not in (None, ''):
+            try:
+                if isinstance(raw_address_id, bool):
+                    raise ValueError
+                address_fingerprint = {'id': int(raw_address_id)}
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'شناسه آدرس نامعتبر است.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        elif isinstance(raw_new_address, dict):
+            address_fingerprint = {
+                'province': str(raw_new_address.get('province', '')).strip(),
+                'city': str(raw_new_address.get('city', '')).strip(),
+                'street': str(raw_new_address.get('street', '')).strip(),
+                'zip_code': str(raw_new_address.get('zip_code', '')).strip(),
+            }
+        else:
+            address_fingerprint = None
+
+        if raw_discount_code is not None and not isinstance(raw_discount_code, str):
+            return Response(
+                {'error': 'کد تخفیف نامعتبر است.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        normalized_discount_code = (
+            raw_discount_code.strip() if raw_discount_code else None
+        )
+
+        fingerprint_data = {
+            'items': [
+                {'product_id': product_id, 'quantity': quantity}
+                for product_id, quantity in sorted(normalized_items.items())
+            ],
+            'address': address_fingerprint,
+            'discount_code': normalized_discount_code,
+        }
+
+        request_hash = hashlib.sha256(
+            json.dumps(
+                fingerprint_data,
+                sort_keys=True,
+                separators=(',', ':'),
+                ensure_ascii=False
+            ).encode('utf-8')
+        ).hexdigest()
+
+        existing_order = Order.objects.filter(
+            user=user,
+            idempotency_key=idempotency_key
+        ).first()
+
+        if existing_order:
+            if existing_order.idempotency_request_hash != request_hash:
+                return Response(
+                    {'error': 'این کلید قبلاً برای درخواست دیگری استفاده شده است.'},
+                    status=status.HTTP_409_CONFLICT
+                )
+            return self._build_response(
+                existing_order, request, status.HTTP_200_OK
+            )
+
+        serializer = OrderSerializer(
+            data=request.data,
+            context={'request': request}
+        )
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        address_id = serializer.validated_data.get('address_id')
+        new_address_data = serializer.validated_data.get('new_address')
+        discount_code = serializer.validated_data.get('discount_code')
+
+        try:
+            with transaction.atomic():
+                product_ids = sorted(normalized_items)
+
+                products = list(
+                    Product.objects.select_for_update()
+                    .filter(id__in=product_ids)
+                    .order_by('id')
+                )
+                product_map = {product.id: product for product in products}
+
+                if len(product_map) != len(product_ids):
+                    raise ValidationError('یک یا چند محصول یافت نشد.')
+
+                for product_id in product_ids:
+                    product = product_map[product_id]
+                    quantity = normalized_items[product_id]
+
+                    if quantity > product.stock_remaining:
+                        raise ValidationError(
+                            f'موجودی محصول {product.name} کافی نیست.'
+                        )
+
+                if address_id:
+                    try:
+                        address = Address.objects.get(
+                            pk=address_id.pk,
+                            user=user
+                        )
+                    except Address.DoesNotExist:
+                        raise ValidationError('آدرس انتخاب‌شده متعلق به کاربر نیست.')
+                else:
+                    address = Address.objects.create(
+                        user=user,
+                        **new_address_data
+                    )
+
+                order = Order.objects.create(
+                    user=user,
+                    idempotency_key=idempotency_key,
+                    idempotency_request_hash=request_hash,
+                    snapping_province=address.province,
+                    snapping_city=address.city,
+                    snapping_street=address.street,
+                    snapping_zip_code=address.zip_code
+                )
+
+                for product_id in product_ids:
+                    OrderItem.objects.create(
+                        order=order,
+                        product=product_map[product_id],
+                        quantity=normalized_items[product_id]
+                    )
+
+                if discount_code:
+                    try:
+                        discount_code = DiscountCode.objects.select_for_update().get(
+                            pk=discount_code.pk
+                        )
+                    except DiscountCode.DoesNotExist:
+                        raise ValidationError('کد تخفیف دیگر وجود ندارد.')
+
+                    if not discount_code.is_valid():
+                        raise ValidationError('کد تخفیف دیگر معتبر نیست.')
+
+                Receipt.objects.create(
+                    order=order,
+                    discount_code=discount_code
+                )
+
+                Cart.objects.filter(user=user).delete()
+
+            return self._build_response(
+                order, request, status.HTTP_201_CREATED
+            )
+
+        except IntegrityError:
+            existing_order = Order.objects.filter(
+                user=user,
+                idempotency_key=idempotency_key
+            ).first()
+
+            if existing_order:
+                if existing_order.idempotency_request_hash != request_hash:
+                    return Response(
+                        {'error': 'این کلید قبلاً برای درخواست دیگری استفاده شده است.'},
+                        status=status.HTTP_409_CONFLICT
+                    )
+                return self._build_response(
+                    existing_order, request, status.HTTP_200_OK
+                )
+
+            return Response(
+                {'error': 'ثبت سفارش به دلیل تعارض اطلاعات انجام نشد.'},
+                status=status.HTTP_409_CONFLICT
+            )
+
+        except ValidationError as exc:
+            return Response(
+                {'error': str(exc.detail)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+
+class OrderHistoryView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        orders = (
+            Order.objects.filter(user=request.user)
+            .select_related('receipt')
+            .prefetch_related('orderitem_set__product')
+            .order_by('-created_at', '-id')[:100]
+        )
+        serializer = OrderHistorySerializer(orders, many=True)
+        return Response({'orders': serializer.data}, status=status.HTTP_200_OK)
+
+
+class RecentModelViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = RecentSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Receipt.objects.filter(
+            order__user=self.request.user
+        ).select_related('order')
+
+# ---------------------------------------------------------------------
+# ZarinPal Payment
+# ---------------------------------------------------------------------
+
+class ZarinPalPaymentStartView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, order_id):
+        with transaction.atomic():
+            order = (
+                Order.objects.select_for_update()
+                .filter(pk=order_id, user=request.user)
+                .first()
+            )
+
+            if not order:
+                return Response(
+                    {"error": "سفارش یافت نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if order.status_payment == "Paid":
+                return Response(
+                    {"error": "این سفارش قبلاً پرداخت شده است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            existing_payment = (
+                Payment.objects.filter(
+                    order=order,
+                    status=Payment.STATUS_PENDING,
+                )
+                .exclude(authority__isnull=True)
+                .exclude(authority="")
+                .first()
+            )
+
+            if existing_payment:
+                return Response(
+                    {
+                        "payment_id": existing_payment.pk,
+                        "order_id": order.pk,
+                        "amount_toman": existing_payment.amount_toman,
+                        "amount_rial": existing_payment.amount_rial,
+                        "payment_url": start_pay_url(
+                            existing_payment.authority
+                        ),
+                        "reused": True,
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            if Payment.objects.filter(
+                order=order,
+                status=Payment.STATUS_PENDING,
+                authority__isnull=True,
+            ).exists():
+                return Response(
+                    {"error": "درخواست پرداخت این سفارش در حال پردازش است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            try:
+                receipt = Receipt.objects.get(order=order)
+            except Receipt.DoesNotExist:
+                return Response(
+                    {"error": "رسید سفارش یافت نشد."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            amount_toman = int(receipt.final_price or 0)
+
+            if amount_toman <= 0:
+                return Response(
+                    {"error": "مبلغ سفارش معتبر نیست."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            payment = Payment.objects.create(
+                order=order,
+                amount_toman=amount_toman,
+                amount_rial=amount_toman * 10,
+                status=Payment.STATUS_PENDING,
+            )
+
+        callback_url = settings.ZARINPAL_CALLBACK_URL
+
+        try:
+            gateway_data = request_payment(payment, callback_url)
+        except ZarinPalError as exc:
+            payment.status = Payment.STATUS_FAILED
+            payment.gateway_message = str(exc)[:255]
+            payment.save(update_fields=["status", "gateway_message"])
+            return Response(
+                {"error": str(exc)},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        payment.authority = gateway_data["authority"]
+        payment.gateway_code = gateway_data.get("code")
+        payment.gateway_message = str(
+            gateway_data.get("message", "")
+        )[:255]
+        payment.save(
+            update_fields=[
+                "authority",
+                "gateway_code",
+                "gateway_message",
+            ]
+        )
+
+        return Response(
+            {
+                "payment_id": payment.pk,
+                "order_id": order.pk,
+                "amount_toman": payment.amount_toman,
+                "amount_rial": payment.amount_rial,
+                "payment_url": start_pay_url(payment.authority),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ZarinPalCallbackView(APIView):
+    # درگاه با مرورگر کاربر به این آدرس برمی‌گردد؛ JWT لازم نیست.
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        authority = request.query_params.get("Authority", "").strip()
+        gateway_status = request.query_params.get("Status", "").upper()
+
+        if not authority:
+            return redirect("/?payment=invalid")
+
+        payment = Payment.objects.filter(authority=authority).first()
+
+        if not payment:
+            return redirect("/?payment=not_found")
+
+        if payment.status == Payment.STATUS_PAID:
+            return redirect(
+                f"/?payment=success&order_id={payment.order_id}"
+            )
+
+        if gateway_status != "OK":
+            Payment.objects.filter(
+                pk=payment.pk,
+                status=Payment.STATUS_PENDING,
+            ).update(
+                status=Payment.STATUS_FAILED,
+                gateway_message="Payment cancelled or not completed.",
+            )
+            return redirect(
+                f"/?payment=failed&order_id={payment.order_id}"
+            )
+
+        try:
+            gateway_data = verify_payment(payment)
+        except ZarinPalError:
+            return redirect(
+                f"/?payment=verification_error&order_id={payment.order_id}"
+            )
+
+        code = gateway_data.get("code")
+
+        if code not in (100, 101):
+            Payment.objects.filter(
+                pk=payment.pk,
+                status=Payment.STATUS_PENDING,
+            ).update(
+                status=Payment.STATUS_FAILED,
+                gateway_code=code,
+                gateway_message=str(
+                    gateway_data.get("message", "Verification failed.")
+                )[:255],
+            )
+            return redirect(
+                f"/?payment=failed&order_id={payment.order_id}"
+            )
+
+        with transaction.atomic():
+            locked_payment = (
+                Payment.objects.select_for_update()
+                .select_related("order")
+                .get(pk=payment.pk)
+            )
+
+            if locked_payment.status != Payment.STATUS_PAID:
+                locked_payment.status = Payment.STATUS_PAID
+                locked_payment.gateway_code = code
+                locked_payment.ref_id = str(
+                    gateway_data.get("ref_id", "")
+                )
+                locked_payment.gateway_message = str(
+                    gateway_data.get("message", "Paid")
+                )[:255]
+                locked_payment.save(
+                    update_fields=[
+                        "status",
+                        "gateway_code",
+                        "ref_id",
+                        "gateway_message",
+                    ]
+                )
+
+                order = Order.objects.select_for_update().get(
+                    pk=locked_payment.order_id
+                )
+                order.status_payment = "Paid"
+                order.save(update_fields=["status_payment"])
+
+        return redirect(
+            f"/?payment=success&order_id={payment.order_id}"
+        )
