@@ -637,64 +637,179 @@ class ZarinPalPaymentStartView(APIView):
         )
 
 
+
 class ZarinPalCallbackView(APIView):
-    # درگاه با مرورگر کاربر به این آدرس برمی‌گردد؛ JWT لازم نیست.
     permission_classes = [AllowAny]
     authentication_classes = []
+
+    # درخواست HTTP درگاه حداکثر حدود 25 ثانیه طول می‌کشد.
+    # دو دقیقه برای بازیابی درخواست‌های رهاشده در نظر گرفته شده است.
+    VERIFY_TIMEOUT = timedelta(minutes=2)
+
+    def _redirect(self, result, order_id=None):
+        url = f"/?payment={result}"
+        if order_id is not None:
+            url += f"&order_id={order_id}"
+        return redirect(url)
 
     def get(self, request):
         authority = request.query_params.get("Authority", "").strip()
         gateway_status = request.query_params.get("Status", "").upper()
 
         if not authority:
-            return redirect("/?payment=invalid")
+            return self._redirect("invalid")
 
-        payment = Payment.objects.filter(authority=authority).first()
-
-        if not payment:
-            return redirect("/?payment=not_found")
-
-        if payment.status == Payment.STATUS_PAID:
-            return redirect(
-                f"/?payment=success&order_id={payment.order_id}"
+        # مرحله اول: گرفتن قفل و رزرو Verify
+        with transaction.atomic():
+            payment = (
+                Payment.objects.select_for_update()
+                .filter(authority=authority)
+                .first()
             )
 
-        if gateway_status != "OK":
-            Payment.objects.filter(
-                pk=payment.pk,
-                status=Payment.STATUS_PENDING,
-            ).update(
-                status=Payment.STATUS_FAILED,
-                gateway_message="Payment cancelled or not completed.",
-            )
-            return redirect(
-                f"/?payment=failed&order_id={payment.order_id}"
+            if not payment:
+                return self._redirect("not_found")
+
+            order_id = payment.order_id
+
+            if payment.status == Payment.STATUS_PAID:
+                return self._redirect("success", order_id)
+
+            if gateway_status != "OK":
+                # Callback لغو شده نباید Verify در حال اجرا را خراب کند.
+                if payment.status == Payment.STATUS_VERIFYING:
+                    return self._redirect("processing", order_id)
+
+                if payment.status == Payment.STATUS_PENDING:
+                    payment.status = Payment.STATUS_FAILED
+                    payment.gateway_message = (
+                        "Payment cancelled or not completed."
+                    )
+                    payment.save(
+                        update_fields=["status", "gateway_message"]
+                    )
+
+                return self._redirect("failed", order_id)
+
+            if payment.status == Payment.STATUS_FAILED:
+                return self._redirect("failed", order_id)
+
+            now = timezone.now()
+
+            if payment.status == Payment.STATUS_VERIFYING:
+                started_at = payment.verification_started_at
+
+                if (
+                    started_at is not None
+                    and now - started_at < self.VERIFY_TIMEOUT
+                ):
+                    return self._redirect("processing", order_id)
+
+                # Verify قبلی بیش از حد طول کشیده یا پردازش آن متوقف شده.
+                # اجازه تلاش مجدد می‌دهیم.
+
+            elif payment.status != Payment.STATUS_PENDING:
+                return self._redirect("invalid", order_id)
+
+            payment.status = Payment.STATUS_VERIFYING
+            payment.verification_started_at = now
+            payment.save(
+                update_fields=[
+                    "status",
+                    "verification_started_at",
+                    "updated_at",
+                ]
             )
 
+            attempt_started_at = now
+
+        # مرحله دوم: ارتباط با درگاه خارج از تراکنش دیتابیس
         try:
             gateway_data = verify_payment(payment)
+
         except ZarinPalError:
-            return redirect(
-                f"/?payment=verification_error&order_id={payment.order_id}"
-            )
+            # خطای شبکه لزوماً به معنی ناموفق بودن پرداخت نیست.
+            # وضعیت را برای تلاش مجدد به pending برمی‌گردانیم.
+            with transaction.atomic():
+                locked_payment = Payment.objects.select_for_update().get(
+                    pk=payment.pk
+                )
 
+                if (
+                    locked_payment.status == Payment.STATUS_VERIFYING
+                    and locked_payment.verification_started_at
+                    == attempt_started_at
+                ):
+                    locked_payment.status = Payment.STATUS_PENDING
+                    locked_payment.verification_started_at = None
+                    locked_payment.gateway_message = (
+                        "Temporary verification error. Retry required."
+                    )
+                    locked_payment.save(
+                        update_fields=[
+                            "status",
+                            "verification_started_at",
+                            "gateway_message",
+                            "updated_at",
+                        ]
+                    )
+
+            return self._redirect("verification_error", order_id)
+
+        # مرحله سوم: بررسی پاسخ درگاه
         code = gateway_data.get("code")
+        raw_ref_id = gateway_data.get("ref_id")
 
-        if code not in (100, 101):
-            Payment.objects.filter(
-                pk=payment.pk,
-                status=Payment.STATUS_PENDING,
-            ).update(
-                status=Payment.STATUS_FAILED,
-                gateway_code=code,
-                gateway_message=str(
-                    gateway_data.get("message", "Verification failed.")
-                )[:255],
-            )
-            return redirect(
-                f"/?payment=failed&order_id={payment.order_id}"
-            )
+        valid_ref_id = (
+            isinstance(raw_ref_id, (int, str))
+            and not isinstance(raw_ref_id, bool)
+            and str(raw_ref_id).isdigit()
+            and int(raw_ref_id) > 0
+        )
 
+        valid_code = (
+            isinstance(code, int)
+            and not isinstance(code, bool)
+            and code in (100, 101)
+        )
+
+        if not valid_code or not valid_ref_id:
+            with transaction.atomic():
+                locked_payment = Payment.objects.select_for_update().get(
+                    pk=payment.pk
+                )
+
+                if (
+                    locked_payment.status == Payment.STATUS_VERIFYING
+                    and locked_payment.verification_started_at
+                    == attempt_started_at
+                ):
+                    locked_payment.status = Payment.STATUS_FAILED
+                    locked_payment.gateway_code = (
+                        code if isinstance(code, int)
+                        and not isinstance(code, bool) else None
+                    )
+                    locked_payment.verification_started_at = None
+                    locked_payment.gateway_message = str(
+                        gateway_data.get(
+                            "message",
+                            "Invalid verification response.",
+                        )
+                    )[:255]
+
+                    locked_payment.save(
+                        update_fields=[
+                            "status",
+                            "gateway_code",
+                            "verification_started_at",
+                            "gateway_message",
+                            "updated_at",
+                        ]
+                    )
+
+            return self._redirect("failed", order_id)
+
+        # مرحله چهارم: ثبت اتمیک پرداخت موفق
         with transaction.atomic():
             locked_payment = (
                 Payment.objects.select_for_update()
@@ -702,30 +817,41 @@ class ZarinPalCallbackView(APIView):
                 .get(pk=payment.pk)
             )
 
-            if locked_payment.status != Payment.STATUS_PAID:
-                locked_payment.status = Payment.STATUS_PAID
-                locked_payment.gateway_code = code
-                locked_payment.ref_id = str(
-                    gateway_data.get("ref_id", "")
-                )
-                locked_payment.gateway_message = str(
-                    gateway_data.get("message", "Paid")
-                )[:255]
-                locked_payment.save(
-                    update_fields=[
-                        "status",
-                        "gateway_code",
-                        "ref_id",
-                        "gateway_message",
-                    ]
-                )
+            if locked_payment.status == Payment.STATUS_PAID:
+                return self._redirect("success", order_id)
 
-                order = Order.objects.select_for_update().get(
-                    pk=locked_payment.order_id
-                )
-                order.status_payment = "Paid"
-                order.save(update_fields=["status_payment"])
+            # اگر این درخواست دیگر مالک Verify نیست، نتیجه‌اش را ثبت نکن.
+            if (
+                locked_payment.status != Payment.STATUS_VERIFYING
+                or locked_payment.verification_started_at
+                != attempt_started_at
+            ):
+                return self._redirect("processing", order_id)
 
-        return redirect(
-            f"/?payment=success&order_id={payment.order_id}"
-        )
+            order = Order.objects.select_for_update().get(
+                pk=locked_payment.order_id
+            )
+
+            locked_payment.status = Payment.STATUS_PAID
+            locked_payment.gateway_code = code
+            locked_payment.ref_id = str(raw_ref_id)
+            locked_payment.verification_started_at = None
+            locked_payment.gateway_message = str(
+                gateway_data.get("message", "Paid")
+            )[:255]
+
+            locked_payment.save(
+                update_fields=[
+                    "status",
+                    "gateway_code",
+                    "ref_id",
+                    "verification_started_at",
+                    "gateway_message",
+                    "updated_at",
+                ]
+            )
+
+            order.status_payment = "Paid"
+            order.save(update_fields=["status_payment", "updated_at"])
+
+        return self._redirect("success", order_id)

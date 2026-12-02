@@ -1,5 +1,6 @@
 # DELETE FROM django_migrations WHERE app = 'orders';
 from datetime import timedelta
+from django.utils import timezone
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
@@ -201,11 +202,13 @@ class Receipt(TimeMixin):
 
 class Payment(TimeMixin):
     STATUS_PENDING = "pending"
+    STATUS_VERIFYING = "verifying"
     STATUS_PAID = "paid"
     STATUS_FAILED = "failed"
 
     STATUS_CHOICES = [
         (STATUS_PENDING, _("در انتظار پرداخت")),
+        (STATUS_VERIFYING, _("در حال تأیید پرداخت")),
         (STATUS_PAID, _("پرداخت موفق")),
         (STATUS_FAILED, _("پرداخت ناموفق")),
     ]
@@ -238,6 +241,7 @@ class Payment(TimeMixin):
     )
     gateway_code = models.IntegerField(null=True, blank=True)
     gateway_message = models.CharField(max_length=255, blank=True, default="")
+    verification_started_at = models.DateTimeField(null=True, blank=True, verbose_name=_("زمان شروع تأیید پرداخت"))
 
     class Meta:
         ordering = ["-created_at", "-id"]
