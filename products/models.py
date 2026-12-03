@@ -60,8 +60,9 @@ class Product(TimeMixin):
         super().save(*args, **kwargs)
 
     def get_discounted_price(self):
-        if self.discount and self.discount.is_valid():
-            discount_amount = (self.price * self.discount.discount) / 100
+        discount = Discount.objects.filter(product_id=self.pk).first()
+        if discount and discount.is_valid():
+            discount_amount = (self.price * discount.discount) / 100
             return int(self.price - discount_amount)
         return self.price
 

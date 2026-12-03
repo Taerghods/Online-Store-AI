@@ -12,12 +12,16 @@ from decimal import Decimal
 
 class DiscountCodeSerializer(serializers.ModelSerializer):
     expires_in = serializers.SerializerMethodField()
-    receipt = serializers.CharField(source='receipt_set.id', read_only=True)
     discount = serializers.SerializerMethodField()
+    usage_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = DiscountCode
-        fields = ['id', 'receipt', 'code', 'discount', 'expires_at', 'expires_in']
+        fields = [
+            'id', 'code', 'discount', 'max_discount',
+            'max_uses', 'max_uses_per_user', 'min_order_amount',
+            'usage_count', 'expires_at', 'expires_in', 'is_active',
+        ]
 
     def get_discount(self, obj):
         return f"{obj.discount}%" if obj.discount is not None else None
@@ -214,9 +218,10 @@ class OrderSerializer(serializers.ModelSerializer):
         except DiscountCode.DoesNotExist:
             raise serializers.ValidationError(_("کد تخفیف وجود ندارد."))
 
-        if not discount.is_valid():
+        user = self.context["request"].user
+        if not discount.is_valid_for_user(user):
             raise serializers.ValidationError(
-                _("کد تخفیف منقضی شده یا نامعتبر است.")
+                _("کد تخفیف نامعتبر است یا برای شما فعال نیست.")
             )
 
         return discount
@@ -331,4 +336,68 @@ class RecentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Receipt
         fields = ['id', 'order', 'total_price', 'final_price', 'created_at']
+        read_only_fields = fields
+
+
+
+class ReturnRequestItemInputSerializer(serializers.Serializer):
+    order_item_id = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1)
+
+
+class ReturnRequestCreateSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=100)
+    customer_note = serializers.CharField(required=False, allow_blank=True)
+    items = ReturnRequestItemInputSerializer(many=True, allow_empty=False)
+
+    def validate_items(self, items):
+        item_ids = [item["order_item_id"] for item in items]
+        if len(item_ids) != len(set(item_ids)):
+            raise serializers.ValidationError(
+                _("هر قلم سفارش فقط یک‌بار باید در درخواست ثبت شود.")
+            )
+        return items
+
+
+class ReturnRequestItemReadSerializer(serializers.ModelSerializer):
+    order_item = serializers.IntegerField(
+        source="order_item_id",
+        read_only=True,
+    )
+    product_name = serializers.CharField(
+        source="order_item.product.name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = ReturnRequestItem
+        fields = [
+            "id",
+            "order_item",
+            "product_name",
+            "requested_quantity",
+            "accepted_quantity",
+            "restocked_at",
+        ]
+        read_only_fields = fields
+
+
+class ReturnRequestReadSerializer(serializers.ModelSerializer):
+    order_id = serializers.IntegerField(read_only=True)
+    items = ReturnRequestItemReadSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = ReturnRequest
+        fields = [
+            "id",
+            "order_id",
+            "reason",
+            "customer_note",
+            "status",
+            "decision_note",
+            "created_at",
+            "reviewed_at",
+            "received_at",
+            "items",
+        ]
         read_only_fields = fields

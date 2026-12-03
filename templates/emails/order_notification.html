@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ event_title }}</title>
+</head>
+<body style="font-family:Tahoma,Arial,sans-serif;direction:rtl;text-align:right;color:#222;line-height:2">
+    <div style="max-width:620px;margin:24px auto;padding:24px;border:1px solid #ddd;border-radius:12px">
+        <h2>{{ event_title }}</h2>
+        <p>{{ event_message }}</p>
+        <p><strong>شماره سفارش:</strong> {{ order.pk }}</p>
+        <p><strong>وضعیت سفارش:</strong> {{ status_label }}</p>
+
+        <h3>اقلام سفارش</h3>
+        <ul>
+            {% for item in items %}
+                <li>{{ item.name }} — تعداد: {{ item.quantity }} — {{ item.price }} تومان</li>
+            {% empty %}
+                <li>اطلاعات اقلام سفارش در دسترس نیست.</li>
+            {% endfor %}
+        </ul>
+
+        <p><strong>مبلغ کل:</strong> {{ total_price }} تومان</p>
+        <p><strong>مبلغ نهایی:</strong> {{ final_price }} تومان</p>
+
+        {% if shipment %}
+            <hr>
+            <h3>اطلاعات رهگیری</h3>
+            <p><strong>شرکت حمل‌ونقل:</strong> {{ shipment.carrier }}</p>
+            <p><strong>کد رهگیری:</strong> {{ shipment.tracking_number }}</p>
+            {% if shipment.note %}<p><strong>توضیحات:</strong> {{ shipment.note }}</p>{% endif %}
+        {% endif %}
+
+        <hr>
+        <p style="color:#777;font-size:12px">این پیام به‌صورت خودکار ارسال شده است.</p>
+    </div>
+</body>
+</html>

@@ -12,12 +12,13 @@ from decimal import Decimal
 import json
 import hashlib
 from django.db import transaction, IntegrityError
-from django.db.models import F
+from django.db.models import F, Sum
 from accounts.models import Address
 from django.conf import settings
 from django.shortcuts import redirect
-from orders.models import Order, OrderItem, Receipt, Payment, OrderStatusHistory, Shipment
+from orders.models import Order, OrderItem, Receipt, Payment, OrderStatusHistory, Shipment, ReturnRequest, ReturnRequestItem, Refund
 from orders.services.zarinpal import (ZarinPalError, request_payment, verify_payment, start_pay_url)
+from orders.tasks import enqueue_order_notifications
 
 
 
@@ -102,13 +103,7 @@ class CartView(APIView):
                 for item in cart_items:
                     product = product_map.get(item['product_id'])
                     if product:
-                        try:
-                            discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
-                            discount_percent = Decimal(str(discount_obj.discount)) if discount_obj.is_valid() else Decimal('0')
-                        except Discount.DoesNotExist:
-                            discount_percent = Decimal('0')
-                        discount_factor = Decimal('1') - discount_percent / Decimal('100')
-                        price = product.price * discount_factor
+                        price = Decimal(product.get_discounted_price())
                         total += price * Decimal(str(item['quantity']))
                         valid_cart_items.append(item)
                     else:
@@ -168,13 +163,7 @@ class CartView(APIView):
                 for item in cart_items:
                     product = product_map.get(item['product_id'])
                     if product:
-                        try:
-                            discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
-                            discount_percent = Decimal(str(discount_obj.discount)) if discount_obj.is_valid() else Decimal('0')
-                        except Discount.DoesNotExist:
-                            discount_percent = Decimal('0')
-                        discount_factor = Decimal('1') - discount_percent / Decimal('100')
-                        price = product.price * discount_factor
+                        price = Decimal(product.get_discounted_price())
                         item_data = {
                             'product_id': item['product_id'],
                             'quantity': item['quantity'],
@@ -224,13 +213,7 @@ class CartView(APIView):
                 for item in valid_cart_items:
                     product = product_map.get(item['product_id'])
                     if product:
-                        try:
-                            discount_obj = Discount.objects.filter(product=product, is_active=True).latest('created_at')
-                            discount_percent = Decimal(str(discount_obj.discount)) if discount_obj.is_valid() else Decimal('0')
-                        except Discount.DoesNotExist:
-                            discount_percent = Decimal('0')
-                        discount_factor = Decimal('1') - discount_percent / Decimal('100')
-                        price = product.price * discount_factor
+                        price = Decimal(product.get_discounted_price())
                         total += price * Decimal(str(item['quantity']))
                 response = Response({
                     'item': {'product_id': product_id, 'quantity': 0},
@@ -456,8 +439,39 @@ class CheckoutView(APIView):
                     except DiscountCode.DoesNotExist:
                         raise ValidationError('کد تخفیف دیگر وجود ندارد.')
 
-                    if not discount_code.is_valid():
-                        raise ValidationError('کد تخفیف دیگر معتبر نیست.')
+                    if not discount_code.is_valid_for_user(user):
+                        raise ValidationError(
+                            'کد تخفیف دیگر معتبر نیست یا برای شما فعال نیست.'
+                        )
+
+                    subtotal = sum(
+                        order.orderitem_set.values_list(
+                            'discounted_price', flat=True
+                        )
+                    )
+
+                    if subtotal < discount_code.min_order_amount:
+                        raise ValidationError(
+                            f'حداقل مبلغ سفارش برای این کد تخفیف '
+                            f'{discount_code.min_order_amount:,} تومان است.'
+                        )
+
+                    usages = discount_code.receipt_set.exclude(
+                        order__status_buy='cancelled'
+                    )
+
+                    if (
+                        discount_code.max_uses is not None
+                        and usages.count() >= discount_code.max_uses
+                    ):
+                        raise ValidationError('ظرفیت استفاده از این کد تخفیف تمام شده است.')
+
+                    if (
+                        discount_code.max_uses_per_user is not None
+                        and usages.filter(order__user=user).count()
+                        >= discount_code.max_uses_per_user
+                    ):
+                        raise ValidationError('سقف استفاده شما از این کد تخفیف تمام شده است.')
 
                 Receipt.objects.create(
                     order=order,
@@ -465,6 +479,12 @@ class CheckoutView(APIView):
                 )
 
                 Cart.objects.filter(user=user).delete()
+
+                transaction.on_commit(
+                    lambda order_id=order.pk: enqueue_order_notifications(
+                        order_id, "created"
+                    )
+                )
 
             return self._build_response(
                 order, request, status.HTTP_201_CREATED
@@ -1143,6 +1163,11 @@ class OrderStatusUpdateView(APIView):
                 note=note,
             )
 
+            transaction.on_commit(
+                lambda order_id=order.pk, event=new_status:
+                    enqueue_order_notifications(order_id, event)
+            )
+
         return Response({
             "detail": "وضعیت سفارش با موفقیت تغییر کرد.",
             "status_buy": order.status_buy,
@@ -1211,3 +1236,566 @@ class OrderShipmentUpdateView(APIView):
                 "delivered_at": shipment.delivered_at,
             },
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+
+class OrderReturnRequestView(APIView):
+    """
+    Customers can create and view return requests for their own
+    delivered and paid orders.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id):
+        order = Order.objects.filter(
+            pk=order_id,
+            user=request.user,
+        ).first()
+
+        if not order:
+            return Response(
+                {"detail": "سفارش یافت نشد."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        requests_qs = (
+            ReturnRequest.objects
+            .filter(order=order)
+            .prefetch_related("items__order_item__product")
+            .order_by("-created_at", "-id")
+        )
+
+        return Response(
+            ReturnRequestReadSerializer(requests_qs, many=True).data
+        )
+
+    def post(self, request, order_id):
+        serializer = ReturnRequestCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            order = (
+                Order.objects.select_for_update()
+                .filter(pk=order_id, user=request.user)
+                .first()
+            )
+
+            if not order:
+                return Response(
+                    {"detail": "سفارش یافت نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if order.status_buy != "delivered":
+                return Response(
+                    {"detail": "فقط سفارش تحویل‌شده قابل مرجوعی است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if (
+                order.status_payment != "Paid"
+                or not Payment.objects.filter(
+                    order=order,
+                    status=Payment.STATUS_PAID,
+                ).exists()
+            ):
+                return Response(
+                    {"detail": "برای این سفارش پرداخت موفق ثبت نشده است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            requested_items = data["items"]
+            item_ids = [item["order_item_id"] for item in requested_items]
+
+            order_items = list(
+                OrderItem.objects.select_for_update()
+                .filter(order=order, pk__in=item_ids)
+            )
+            order_item_map = {item.pk: item for item in order_items}
+
+            if len(order_item_map) != len(item_ids):
+                return Response(
+                    {"detail": "یک یا چند قلم متعلق به این سفارش نیست."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # درخواست‌های فعال، تعداد رزروشده را مصرف می‌کنند.
+            # در درخواست‌های دریافت‌شده/تکمیل‌شده فقط تعداد پذیرفته‌شده
+            # از سهم قابل مرجوعی کسر می‌شود.
+            already_returned = {}
+
+            previous_items = (
+                ReturnRequestItem.objects
+                .filter(
+                    return_request__order=order,
+                    order_item_id__in=item_ids,
+                )
+                .select_related("return_request")
+            )
+
+            reserving_statuses = {
+                ReturnRequest.STATUS_PENDING,
+                ReturnRequest.STATUS_APPROVED,
+            }
+            finalized_statuses = {
+                ReturnRequest.STATUS_RECEIVED,
+                ReturnRequest.STATUS_COMPLETED,
+            }
+
+            for previous in previous_items:
+                previous_status = previous.return_request.status
+
+                if previous_status in reserving_statuses:
+                    counted_quantity = previous.requested_quantity
+                elif previous_status in finalized_statuses:
+                    counted_quantity = previous.accepted_quantity
+                else:
+                    continue
+
+                already_returned[previous.order_item_id] = (
+                    already_returned.get(previous.order_item_id, 0)
+                    + counted_quantity
+                )
+
+            for item_data in requested_items:
+                order_item = order_item_map[item_data["order_item_id"]]
+                requested_quantity = item_data["quantity"]
+                previous_quantity = already_returned.get(order_item.pk, 0)
+
+                if previous_quantity + requested_quantity > order_item.quantity:
+                    return Response(
+                        {
+                            "detail": (
+                                f"تعداد قابل مرجوعی محصول "
+                                f"{order_item.product.name} کافی نیست. "
+                                f"تعداد خرید: {order_item.quantity}، "
+                                f"قبلاً درخواست‌شده/پذیرفته‌شده: "
+                                f"{previous_quantity}"
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            return_request = ReturnRequest.objects.create(
+                order=order,
+                reason=data["reason"],
+                customer_note=data.get("customer_note", ""),
+            )
+
+            ReturnRequestItem.objects.bulk_create([
+                ReturnRequestItem(
+                    return_request=return_request,
+                    order_item=order_item_map[item_data["order_item_id"]],
+                    requested_quantity=item_data["quantity"],
+                )
+                for item_data in requested_items
+            ])
+
+        return_request = (
+            ReturnRequest.objects
+            .prefetch_related("items__order_item__product")
+            .get(pk=return_request.pk)
+        )
+
+        return Response(
+            ReturnRequestReadSerializer(return_request).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ReturnRequestReviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, return_id):
+        if not (
+            request.user.is_superuser
+            or getattr(request.user, "role", None) == "operator"
+        ):
+            return Response(
+                {"detail": "شما مجوز بررسی درخواست مرجوعی را ندارید."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        action = request.data.get("action")
+        note = str(request.data.get("note", "")).strip()
+
+        if action not in ("approve", "reject"):
+            return Response(
+                {"detail": "action باید approve یا reject باشد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(note) > 2000:
+            return Response(
+                {"detail": "توضیحات بیش از حد مجاز است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            try:
+                return_request = (
+                    ReturnRequest.objects.select_for_update()
+                    .select_related("order")
+                    .get(pk=return_id)
+                )
+                Order.objects.select_for_update().get(pk=return_request.order_id)
+            except (ReturnRequest.DoesNotExist, Order.DoesNotExist):
+                return Response(
+                    {"detail": "درخواست مرجوعی پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if return_request.status != ReturnRequest.STATUS_PENDING:
+                return Response(
+                    {"detail": "این درخواست قبلاً بررسی شده است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            return_request.status = (
+                ReturnRequest.STATUS_APPROVED
+                if action == "approve"
+                else ReturnRequest.STATUS_REJECTED
+            )
+            return_request.decision_note = note
+            return_request.reviewed_by = request.user
+            return_request.reviewed_at = timezone.now()
+            return_request.save(update_fields=[
+                "status", "decision_note", "reviewed_by", "reviewed_at",
+                "updated_at",
+            ])
+
+        return Response({
+            "id": return_request.pk,
+            "status": return_request.status,
+            "decision_note": return_request.decision_note,
+        })
+
+
+class ReturnRequestReceiveView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, return_id):
+        if not (
+            request.user.is_superuser
+            or getattr(request.user, "role", None) == "operator"
+        ):
+            return Response(
+                {"detail": "شما مجوز ثبت دریافت کالای مرجوعی را ندارید."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        received_items = request.data.get("items")
+        if not isinstance(received_items, list) or not received_items:
+            return Response(
+                {"detail": "لیست اقلام دریافتی الزامی است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        quantities = {}
+        try:
+            for row in received_items:
+                item_id = int(row["return_item_id"])
+                quantity = int(row["accepted_quantity"])
+                if item_id <= 0 or quantity < 0 or item_id in quantities:
+                    raise ValueError
+                quantities[item_id] = quantity
+        except (KeyError, TypeError, ValueError):
+            return Response(
+                {"detail": "اطلاعات اقلام دریافتی معتبر نیست."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            try:
+                return_request = (
+                    ReturnRequest.objects.select_for_update()
+                    .get(pk=return_id)
+                )
+                order = Order.objects.select_for_update().get(
+                    pk=return_request.order_id
+                )
+            except (ReturnRequest.DoesNotExist, Order.DoesNotExist):
+                return Response(
+                    {"detail": "درخواست مرجوعی پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if return_request.status != ReturnRequest.STATUS_APPROVED:
+                return Response(
+                    {"detail": "فقط درخواست تأییدشده قابل ثبت دریافت است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            items = list(
+                ReturnRequestItem.objects.select_for_update()
+                .filter(return_request=return_request)
+                .select_related("order_item")
+                .order_by("order_item__product_id", "id")
+            )
+            item_ids = {item.pk for item in items}
+            if set(quantities) - item_ids:
+                return Response(
+                    {"detail": "شناسه قلمی خارج از این درخواست ارسال شده است."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            accepted_total = 0
+            line_value = Decimal("0")
+            product_quantities = {}
+
+            for item in items:
+                accepted = quantities.get(item.pk, 0)
+                if accepted > item.requested_quantity:
+                    return Response(
+                        {"detail": "تعداد دریافتی نمی‌تواند از تعداد درخواستی بیشتر باشد."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                item.accepted_quantity = accepted
+                item.restocked_at = timezone.now() if accepted > 0 else None
+                accepted_total += accepted
+
+                if accepted:
+                    product_id = item.order_item.product_id
+                    product_quantities[product_id] = (
+                        product_quantities.get(product_id, 0) + accepted
+                    )
+                    ordered_quantity = item.order_item.quantity
+                    if ordered_quantity <= 0:
+                        return Response(
+                            {"detail": "تعداد قلم سفارش نامعتبر است."},
+                            status=status.HTTP_409_CONFLICT,
+                        )
+                    line_value += (
+                        Decimal(item.order_item.discounted_price)
+                        * Decimal(accepted)
+                        / Decimal(ordered_quantity)
+                    )
+
+            if accepted_total <= 0:
+                return Response(
+                    {"detail": "حداقل یک قلم باید با تعداد مثبت پذیرفته شود."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                receipt = Receipt.objects.get(order=order)
+                payment = (
+                    Payment.objects.select_for_update()
+                    .filter(order=order, status=Payment.STATUS_PAID)
+                    .order_by("-created_at", "-id")
+                    .first()
+                )
+            except Receipt.DoesNotExist:
+                payment = None
+                receipt = None
+
+            if not receipt or not payment:
+                return Response(
+                    {"detail": "رسید یا پرداخت موفق سفارش پیدا نشد."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if receipt.total_price <= 0 or receipt.final_price <= 0:
+                return Response(
+                    {"detail": "مبلغ رسید برای محاسبه بازپرداخت معتبر نیست."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            refund_amount = int(
+                (
+                    line_value * Decimal(receipt.final_price)
+                    / Decimal(receipt.total_price)
+                ).to_integral_value(rounding="ROUND_FLOOR")
+            )
+
+            reserved_refunds = Refund.objects.filter(
+                payment=payment,
+                status__in=[
+                    Refund.STATUS_PENDING,
+                    Refund.STATUS_PROCESSING,
+                    Refund.STATUS_PAID,
+                ],
+            ).aggregate(total=Sum("amount_toman"))["total"] or 0
+
+            remaining_amount = payment.amount_toman - reserved_refunds
+            refund_amount = min(refund_amount, remaining_amount)
+
+            if refund_amount <= 0:
+                return Response(
+                    {"detail": "مبلغ قابل بازپرداخت باقی نمانده است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            # Lock products in a stable order and restock only accepted quantities.
+            products = list(
+                Product.objects.select_for_update()
+                .filter(pk__in=product_quantities)
+                .order_by("pk")
+            )
+            if len(products) != len(product_quantities):
+                return Response(
+                    {"detail": "یکی از محصولات سفارش پیدا نشد."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            for product in products:
+                Product.objects.filter(pk=product.pk).update(
+                    stock_remaining=F("stock_remaining")
+                    + product_quantities[product.pk]
+                )
+
+            for item in items:
+                item.save(update_fields=[
+                    "accepted_quantity", "restocked_at", "updated_at",
+                ])
+
+            refund = Refund.objects.create(
+                return_request=return_request,
+                payment=payment,
+                amount_toman=refund_amount,
+                amount_rial=refund_amount * 10,
+                method=Refund.METHOD_MANUAL,
+                status=Refund.STATUS_PENDING,
+                note="بازپرداخت بابت کالای مرجوعی؛ نیازمند واریز و تأیید اپراتور",
+            )
+
+            return_request.status = ReturnRequest.STATUS_RECEIVED
+            return_request.received_by = request.user
+            return_request.received_at = timezone.now()
+            return_request.save(update_fields=[
+                "status", "received_by", "received_at", "updated_at",
+            ])
+
+        return Response({
+            "return_request_id": return_request.pk,
+            "status": return_request.status,
+            "refund": {
+                "id": refund.pk,
+                "amount_toman": refund.amount_toman,
+                "amount_rial": refund.amount_rial,
+                "method": refund.method,
+                "status": refund.status,
+            },
+            "restocked_items": len(product_quantities),
+        }, status=status.HTTP_201_CREATED)
+
+
+class RefundStatusUpdateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, refund_id):
+        if not (
+            request.user.is_superuser
+            or getattr(request.user, "role", None) == "operator"
+        ):
+            return Response(
+                {"detail": "شما مجوز ثبت وضعیت بازپرداخت را ندارید."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        new_status = request.data.get("status")
+        reference = str(request.data.get("reference", "")).strip()
+        note = str(request.data.get("note", "")).strip()
+
+        if new_status not in (
+            Refund.STATUS_PROCESSING,
+            Refund.STATUS_PAID,
+            Refund.STATUS_FAILED,
+        ):
+            return Response(
+                {"detail": "وضعیت بازپرداخت معتبر نیست."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if len(reference) > 100 or len(note) > 2000:
+            return Response(
+                {"detail": "طول شماره پیگیری یا توضیحات بیش از حد مجاز است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if new_status == Refund.STATUS_PAID and not reference:
+            return Response(
+                {"detail": "برای تأیید واریز، شماره پیگیری الزامی است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            try:
+                refund = Refund.objects.select_for_update().get(pk=refund_id)
+                payment = Payment.objects.select_for_update().get(
+                    pk=refund.payment_id
+                )
+            except Refund.DoesNotExist:
+                return Response(
+                    {"detail": "بازپرداخت پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            except Payment.DoesNotExist:
+                return Response(
+                    {"detail": "پرداخت اصلی پیدا نشد."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if refund.method != Refund.METHOD_MANUAL:
+                return Response(
+                    {"detail": "ثبت خودکار بازپرداخت زرین‌پال هنوز پشتیبانی نمی‌شود."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if payment.status != Payment.STATUS_PAID:
+                return Response(
+                    {"detail": "پرداخت اصلی سفارش موفق نیست."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if refund.status == Refund.STATUS_PAID:
+                return Response(
+                    {"detail": "بازپرداخت نهایی‌شده قابل تغییر نیست."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if (
+                refund.status == Refund.STATUS_FAILED
+                and new_status != Refund.STATUS_PROCESSING
+            ):
+                return Response(
+                    {"detail": "پس از شکست، فقط شروع مجدد پردازش مجاز است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            refund.status = new_status
+            refund.processed_by = request.user
+            refund.processed_at = timezone.now()
+
+            if note:
+                refund.note = note
+
+            if new_status in (Refund.STATUS_PAID, Refund.STATUS_FAILED):
+                refund.reference = reference
+
+            if new_status == Refund.STATUS_PAID:
+                return_request = ReturnRequest.objects.select_for_update().get(
+                    pk=refund.return_request_id
+                )
+                return_request.status = ReturnRequest.STATUS_COMPLETED
+                return_request.save(update_fields=["status", "updated_at"])
+
+            refund.save(update_fields=[
+                "status",
+                "reference",
+                "note",
+                "processed_by",
+                "processed_at",
+                "updated_at",
+            ])
+
+        return Response({
+            "id": refund.pk,
+            "status": refund.status,
+            "amount_toman": refund.amount_toman,
+            "amount_rial": refund.amount_rial,
+            "reference": refund.reference,
+            "processed_at": refund.processed_at,
+        })

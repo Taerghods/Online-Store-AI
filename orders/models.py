@@ -17,8 +17,18 @@ class DiscountCode(TimeMixin):
     code = models.CharField(max_length=20, unique=True, verbose_name=_("کد تخفیف"))
     discount = models.DecimalField(max_digits=3, decimal_places=0, null=True, blank=True, default=0, validators=[MinValueValidator(0), MaxValueValidator(99)], verbose_name=_("درصد تخفیف"))
     max_discount = models.IntegerField(null=True, blank=True, verbose_name=_("حداکثر تخفیف"))
+    max_uses = models.PositiveIntegerField(null=True, blank=True, verbose_name=_("سقف مصرف کل"))
+    max_uses_per_user = models.PositiveIntegerField(null=True, blank=True, verbose_name=_("سقف مصرف هر کاربر"))
+    min_order_amount = models.PositiveIntegerField(default=0, validators=[MinValueValidator(0)], verbose_name=_("حداقل مبلغ سفارش"))
     expires_at = models.DateTimeField(blank=True, null=True, verbose_name=_("انقضا"))
     is_active = models.BooleanField(default=True, verbose_name=_("فعال"))
+    assigned_users = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name="assigned_discount_codes",
+        limit_choices_to={"role": "customer"},
+        verbose_name=_("مشتریان مجاز"),
+    )
 
     def save(self, *args, **kwargs):
         if not self.expires_at:
@@ -26,7 +36,34 @@ class DiscountCode(TimeMixin):
         super().save(*args, **kwargs)
 
     def is_valid(self):
-        return self.is_active and not self.is_deleted and now() <= self.expires_at
+        return (
+            self.is_active
+            and not self.is_deleted
+            and self.expires_at is not None
+            and now() <= self.expires_at
+        )
+
+    def is_valid_for_user(self, user):
+        if not self.is_valid():
+            return False
+
+        if (
+            not user
+            or not user.is_authenticated
+            or not user.is_active
+            or user.role != "customer"
+        ):
+            return False
+
+        assigned_users = self.assigned_users.all()
+        if not assigned_users.exists():
+            return True
+
+        return assigned_users.filter(pk=user.pk).exists()
+
+    @property
+    def usage_count(self):
+        return self.receipt_set.exclude(order__status_buy="cancelled").count()
 
     def __str__(self):
         return f"{self.code} - {self.discount}%"
@@ -57,15 +94,7 @@ class Cart(TimeMixin):
         if not self.product or self.product.price is None or self.quantity <= 0:
             raise ValidationError(_("محصول یا تعداد نامعتبر است"))
 
-        try:
-            discount_obj = Discount.objects.filter(product=self.product, is_active=True).latest('created_at')
-            discount_percent = discount_obj.discount if discount_obj.is_valid() else 0
-        except Discount.DoesNotExist:
-            discount_percent = 0
-
-        price = self.product.price
-        discounted_price = price * (1 - discount_percent / 100)
-        return discounted_price * self.quantity
+        return self.product.get_discounted_price() * self.quantity
 
     def __str__(self):
         return f"{self.product.name} {self.quantity}"
@@ -115,16 +144,7 @@ class OrderItem(TimeMixin):
         unique_together = ('order', 'product')
 
     def calculate_discounted_price(self):
-        try:
-            # انتخاب جدیدترین تخفیف معتبر
-            discount_obj = Discount.objects.filter(product=self.product, is_active=True).latest('created_at')
-            discount_percent = discount_obj.discount if discount_obj.is_valid() else 0
-        except Discount.DoesNotExist:
-            discount_percent = 0
-
-        price = self.product.price
-        discounted_price = price * (1 - discount_percent / 100)
-        return discounted_price * self.quantity
+        return self.product.get_discounted_price() * self.quantity
 
 
     def save(self, *args, **kwargs):
@@ -180,30 +200,58 @@ class OrderItem(TimeMixin):
 
 class Receipt(TimeMixin):
     order = models.OneToOneField(Order, on_delete=models.CASCADE, verbose_name=_("سفارش"))
-    discount_code = models.OneToOneField(DiscountCode, related_name='receipt_set' , null=True, blank=True, on_delete=models.SET_NULL, verbose_name=_("کد تخفیف"))
+    discount_code = models.ForeignKey(
+        DiscountCode,
+        related_name="receipt_set",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        verbose_name=_("کد تخفیف"),
+    )
     total_price = models.PositiveIntegerField(default=0, verbose_name=_("قیمت کل"))
+    discount_amount = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_("مبلغ تخفیف اعمال‌شده"),
+    )
     final_price = models.PositiveIntegerField(default=0, verbose_name=_("قیمت نهایی با تخفیف"))
 
     def calculate_total_price(self):
-        return sum(i.discounted_price for i in self.order.orderitem_set.all()) if self.order.orderitem_set.exists() else 0
+        return sum(i.discounted_price for i in self.order.orderitem_set.all())
 
+    def calculate_discount_amount(self):
+        if not self.discount_code or not self.discount_code.is_valid():
+            return 0
+
+        from decimal import Decimal, ROUND_DOWN
+
+        percent = Decimal(str(self.discount_code.discount or 0))
+        amount = (
+            Decimal(self.total_price) * percent / Decimal("100")
+        ).quantize(Decimal("1"), rounding=ROUND_DOWN)
+
+        max_discount = self.discount_code.max_discount
+        if max_discount is not None:
+            amount = min(amount, Decimal(max_discount))
+
+        return max(0, int(amount))
 
     def calculate_final_price_with_discount(self):
-        total_price = self.total_price
-        discount_percent = 0
-        if self.discount_code and self.discount_code.is_valid():
-            discount_percent = self.discount_code.discount
-
-        if discount_percent != 0:
-            discount_amount = total_price * (discount_percent / 100)
-            if self.discount_code.max_discount:
-                discount_amount = min(discount_amount, self.discount_code.max_discount)
-            return total_price - discount_amount
-        return total_price
-
+        discount_amount = (
+            self.discount_amount
+            if self.discount_amount is not None
+            else self.calculate_discount_amount()
+        )
+        return max(0, self.total_price - int(discount_amount))
 
     def save(self, *args, **kwargs):
         self.total_price = self.calculate_total_price()
+
+        # تخفیف فقط در اولین ذخیره محاسبه می‌شود؛
+        # تغییر وضعیت یا انقضای کد نباید فاکتور قبلی را تغییر دهد.
+        if self.discount_amount is None:
+            self.discount_amount = self.calculate_discount_amount()
+
         self.final_price = self.calculate_final_price_with_discount()
         super().save(*args, **kwargs)
 
@@ -312,3 +360,190 @@ class Shipment(TimeMixin):
 
     def __str__(self):
         return f"Shipment for order #{self.order_id} - {self.tracking_number}"
+
+
+class ReturnRequest(TimeMixin):
+    STATUS_PENDING = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_RECEIVED = "received"
+    STATUS_COMPLETED = "completed"
+    STATUS_CANCELLED = "cancelled"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, _("در انتظار بررسی")),
+        (STATUS_APPROVED, _("تأیید شده")),
+        (STATUS_REJECTED, _("رد شده")),
+        (STATUS_RECEIVED, _("کالای مرجوعی دریافت شده")),
+        (STATUS_COMPLETED, _("تکمیل شده")),
+        (STATUS_CANCELLED, _("لغو شده")),
+    ]
+
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.PROTECT,
+        related_name="return_requests",
+        verbose_name=_("سفارش"),
+    )
+    reason = models.CharField(max_length=100, verbose_name=_("دلیل مرجوعی"))
+    customer_note = models.TextField(blank=True, default="", verbose_name=_("توضیحات مشتری"))
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING,
+        db_index=True,
+        verbose_name=_("وضعیت"),
+    )
+    decision_note = models.TextField(blank=True, default="", verbose_name=_("توضیحات بررسی"))
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_return_requests",
+        verbose_name=_("بررسی‌کننده"),
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="received_return_requests",
+        verbose_name=_("تحویل‌گیرنده کالا"),
+    )
+    received_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["order", "status"]),
+        ]
+        verbose_name = _("درخواست مرجوعی")
+        verbose_name_plural = _("درخواست‌های مرجوعی")
+
+    def __str__(self):
+        return f"Return #{self.pk} - Order #{self.order_id} - {self.status}"
+
+
+class ReturnRequestItem(TimeMixin):
+    return_request = models.ForeignKey(
+        ReturnRequest,
+        on_delete=models.CASCADE,
+        related_name="items",
+        verbose_name=_("درخواست مرجوعی"),
+    )
+    order_item = models.ForeignKey(
+        OrderItem,
+        on_delete=models.PROTECT,
+        related_name="return_items",
+        verbose_name=_("قلم سفارش"),
+    )
+    requested_quantity = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)],
+        verbose_name=_("تعداد درخواستی"),
+    )
+    accepted_quantity = models.PositiveIntegerField(
+        default=0,
+        verbose_name=_("تعداد تأییدشده پس از دریافت"),
+    )
+    restocked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("زمان بازگشت به موجودی"),
+    )
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["return_request", "order_item"],
+                name="unique_return_request_order_item",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(accepted_quantity__lte=models.F("requested_quantity")),
+                name="return_accepted_lte_requested",
+            ),
+        ]
+        verbose_name = _("قلم مرجوعی")
+        verbose_name_plural = _("اقلام مرجوعی")
+
+    def __str__(self):
+        return f"Order item #{self.order_item_id} - Qty {self.requested_quantity}"
+
+
+class Refund(TimeMixin):
+    STATUS_PENDING = "pending"
+    STATUS_PROCESSING = "processing"
+    STATUS_PAID = "paid"
+    STATUS_FAILED = "failed"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, _("در انتظار بازپرداخت")),
+        (STATUS_PROCESSING, _("در حال پردازش")),
+        (STATUS_PAID, _("بازپرداخت انجام شده")),
+        (STATUS_FAILED, _("بازپرداخت ناموفق")),
+    ]
+
+    METHOD_MANUAL = "manual"
+    METHOD_ZARINPAL = "zarinpal"
+
+    METHOD_CHOICES = [
+        (METHOD_MANUAL, _("واریز دستی")),
+        (METHOD_ZARINPAL, _("زرین‌پال")),
+    ]
+
+    return_request = models.OneToOneField(
+        ReturnRequest,
+        on_delete=models.PROTECT,
+        related_name="refund",
+        verbose_name=_("درخواست مرجوعی"),
+    )
+    payment = models.ForeignKey(
+        Payment,
+        on_delete=models.PROTECT,
+        related_name="refunds",
+        verbose_name=_("پرداخت اصلی"),
+    )
+    amount_toman = models.PositiveBigIntegerField(verbose_name=_("مبلغ به تومان"))
+    amount_rial = models.PositiveBigIntegerField(verbose_name=_("مبلغ به ریال"))
+    method = models.CharField(
+        max_length=20,
+        choices=METHOD_CHOICES,
+        default=METHOD_MANUAL,
+        verbose_name=_("روش بازپرداخت"),
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING,
+        db_index=True,
+        verbose_name=_("وضعیت بازپرداخت"),
+    )
+    reference = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        verbose_name=_("شماره پیگیری"),
+    )
+    note = models.TextField(blank=True, default="", verbose_name=_("توضیحات"))
+    processed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="processed_refunds",
+        verbose_name=_("ثبت‌کننده بازپرداخت"),
+    )
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["payment", "status"]),
+        ]
+        verbose_name = _("بازپرداخت")
+        verbose_name_plural = _("بازپرداخت‌ها")
+
+    def __str__(self):
+        return f"Refund #{self.pk} - {self.amount_toman} Toman - {self.status}"

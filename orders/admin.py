@@ -3,16 +3,49 @@ from django.utils.html import format_html
 from core.admin import *
 from .forms import DiscountCodeAdminForm
 from .models import *
+from .tasks import send_discount_code_notifications_task
 
 
 
 @admin.register(DiscountCode)
 class DiscountCodeAdmin(ManagerOnlyAdmin):
     form = DiscountCodeAdminForm
-    list_display = ('code', 'discount', 'max_discount', 'expires_at', 'is_valid', 'created_at', 'updated_at', 'is_deleted')
+    list_display = (
+        'code', 'discount', 'max_discount', 'min_order_amount',
+        'max_uses', 'max_uses_per_user', 'usage_count',
+        'expires_at', 'is_valid', 'is_active', 'is_deleted',
+    )
     list_filter = ('created_at', 'expires_at', 'is_active', 'is_deleted')
     search_fields = ('code',)
     readonly_fields = ('created_at', 'updated_at')
+    filter_horizontal = ('assigned_users',)
+    actions = ('send_discount_codes_to_customers',)
+
+    @admin.action(description='ارسال کد تخفیف به مشتریان انتخاب‌شده')
+    def send_discount_codes_to_customers(self, request, queryset):
+        queued = 0
+        skipped = 0
+
+        for discount_code in queryset:
+            if not discount_code.assigned_users.exists():
+                skipped += 1
+                continue
+
+            try:
+                send_discount_code_notifications_task.delay(discount_code.pk)
+                queued += 1
+            except Exception:
+                self.message_user(
+                    request,
+                    f'ارسال کد {discount_code.code} در صف قرار نگرفت.',
+                    level='ERROR',
+                )
+
+        self.message_user(
+            request,
+            f'{queued} کد برای ارسال در صف قرار گرفت؛ '
+            f'{skipped} کد عمومی یا بدون مشتری انتخاب‌شده نادیده گرفته شد.',
+        )
 
     def is_valid(self, obj):
         return obj.is_valid()
@@ -124,3 +157,89 @@ class ShipmentAdmin(OperatorOnlyAdmin):
     )
     readonly_fields = ("shipped_at", "delivered_at", "created_at", "updated_at")
     ordering = ("-created_at",)
+
+
+@admin.register(ReturnRequest)
+class ReturnRequestAdmin(OperatorOnlyAdmin):
+    list_display = (
+        "id", "order", "reason", "status",
+        "reviewed_by", "received_by", "created_at",
+    )
+    list_filter = ("status", "created_at", "reviewed_at", "received_at")
+    search_fields = (
+        "order__id", "order__user__username",
+        "reason", "customer_note",
+    )
+    readonly_fields = (
+        "order", "reason", "customer_note", "status",
+        "decision_note", "reviewed_by", "reviewed_at",
+        "received_by", "received_at", "created_at", "updated_at",
+    )
+    ordering = ("-created_at",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ReturnRequestItem)
+class ReturnRequestItemAdmin(OperatorOnlyAdmin):
+    list_display = (
+        "return_request", "order_item",
+        "requested_quantity", "accepted_quantity", "restocked_at",
+    )
+    list_filter = ("restocked_at", "created_at")
+    search_fields = (
+        "return_request__id",
+        "return_request__order__id",
+        "order_item__product__name",
+    )
+    readonly_fields = (
+        "return_request", "order_item",
+        "requested_quantity", "accepted_quantity",
+        "restocked_at", "created_at", "updated_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Refund)
+class RefundAdmin(OperatorOnlyAdmin):
+    list_display = (
+        "id", "return_request", "payment",
+        "amount_toman", "method", "status",
+        "reference", "processed_by", "processed_at",
+    )
+    list_filter = ("status", "method", "created_at", "processed_at")
+    search_fields = (
+        "reference",
+        "return_request__order__id",
+        "return_request__order__user__username",
+    )
+    readonly_fields = (
+        "return_request", "payment", "amount_toman", "amount_rial",
+        "method", "status", "reference", "note",
+        "processed_by", "processed_at", "created_at", "updated_at",
+    )
+    ordering = ("-created_at",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

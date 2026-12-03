@@ -20,6 +20,25 @@ class DiscountCodeTests(TestCase):
         self.assertTrue(self.discount_code.is_valid())
 
 
+    def test_assigned_discount_code_is_valid_only_for_assigned_user(self):
+        assigned_user = CustomUser.objects.create_user(
+            username="assigned-customer", email="assigned@example.com", password="test12345"
+        )
+        other_user = CustomUser.objects.create_user(
+            username="other-customer", email="other@example.com", password="test12345"
+        )
+        self.discount_code.assigned_users.add(assigned_user)
+
+        self.assertTrue(self.discount_code.is_valid_for_user(assigned_user))
+        self.assertFalse(self.discount_code.is_valid_for_user(other_user))
+
+    def test_unassigned_discount_code_is_public(self):
+        user = CustomUser.objects.create_user(
+            username="public-customer", email="public@example.com", password="test12345"
+        )
+        self.assertTrue(self.discount_code.is_valid_for_user(user))
+
+
 class OrderTests(TestCase):
     def setUp(self):
         self.user = CustomUser.objects.create_user(username='user1', email='user1@gmail.com', password='123')
@@ -123,7 +142,7 @@ class ReceiptModelTest(TestCase):
     def test_discount_code_not_valid(self):
         self.discount_code.is_active = False
         self.discount_code.save()
-        self.assertEqual(self.receipt.calculate_final_price_with_discount(), 200)
+        self.assertEqual(self.receipt.calculate_final_price_with_discount(), 160)
 
     def test_invalid_discount_code(self):
         receipt = Receipt.objects.get(order=self.order)
@@ -131,3 +150,18 @@ class ReceiptModelTest(TestCase):
         receipt.save()
         self.assertIsNone(receipt.discount_code)
 
+    def test_receipt_discount_remains_unchanged_after_coupon_expiration(self):
+        original_discount = self.receipt.discount_amount
+        original_final_price = self.receipt.final_price
+
+        self.discount_code.expires_at = now() - timedelta(days=1)
+        self.discount_code.save()
+
+        self.receipt.refresh_from_db()
+
+        self.assertEqual(self.receipt.discount_amount, original_discount)
+        self.assertEqual(self.receipt.final_price, original_final_price)
+        self.assertEqual(
+            self.receipt.calculate_final_price_with_discount(),
+            original_final_price,
+        )
