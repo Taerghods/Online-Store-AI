@@ -38,6 +38,25 @@ class OrderItemAdmin(OperatorOnlyAdmin):
     search_fields = ('order.user.username', 'product.name', 'quantity', 'discounted_price',)
 
 
+@admin.register(Payment)
+class PaymentAdmin(OperatorOnlyAdmin):
+    list_display = (
+        "id", "order", "amount_toman", "amount_rial",
+        "status", "gateway_code", "ref_id", "created_at",
+    )
+    list_filter = ("status", "created_at")
+    search_fields = (
+        "authority", "ref_id", "order__user__username",
+        "gateway_message",
+    )
+    readonly_fields = (
+        "order", "amount_toman", "amount_rial", "authority",
+        "ref_id", "status", "gateway_code", "gateway_message",
+        "verification_started_at", "created_at", "updated_at",
+    )
+    ordering = ("-created_at", "-id")
+
+
 @admin.register(Receipt)
 class ReceiptAdmin(OperatorOnlyAdmin):
     list_display = ('total_price', 'final_price', 'created_at', 'updated_at', 'is_deleted', 'discount_code', 'order')

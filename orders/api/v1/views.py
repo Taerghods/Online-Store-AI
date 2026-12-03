@@ -12,10 +12,11 @@ from decimal import Decimal
 import json
 import hashlib
 from django.db import transaction, IntegrityError
+from django.db.models import F
 from accounts.models import Address
 from django.conf import settings
 from django.shortcuts import redirect
-from orders.models import Order, Receipt, Payment
+from orders.models import Order, OrderItem, Receipt, Payment
 from orders.services.zarinpal import (ZarinPalError, request_payment, verify_payment, start_pay_url)
 
 
@@ -520,6 +521,116 @@ class RecentModelViewSet(viewsets.ReadOnlyModelViewSet):
 # ZarinPal Payment
 # ---------------------------------------------------------------------
 
+class OrderCancelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, order_id):
+        with transaction.atomic():
+            # Order is locked first. Checkout/payment start also lock this row.
+            order = (
+                Order.objects.select_for_update()
+                .filter(pk=order_id, user=request.user)
+                .first()
+            )
+
+            if not order:
+                return Response(
+                    {"error": "سفارش یافت نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if order.status_buy == "cancelled":
+                return Response(
+                    {"message": "این سفارش قبلاً لغو شده است."},
+                    status=status.HTTP_200_OK,
+                )
+
+            if order.status_buy in ("shipped", "delivered"):
+                return Response(
+                    {"error": "سفارش ارسال‌شده یا تحویل‌شده قابل لغو نیست."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if order.status_buy == "cancelled":
+                return Response(
+                    {"error": "سفارش لغوشده قابل پرداخت نیست."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if order.status_payment == "Paid":
+                return Response(
+                    {"error": "سفارش پرداخت‌شده قابل لغو نیست."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            payments = list(
+                Payment.objects.filter(order=order).values_list("status", flat=True)
+            )
+
+            if Payment.STATUS_PAID in payments:
+                return Response(
+                    {"error": "برای این سفارش پرداخت موفق ثبت شده است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if any(
+                payment_status in (Payment.STATUS_PENDING, Payment.STATUS_VERIFYING)
+                for payment_status in payments
+            ):
+                return Response(
+                    {"error": "ابتدا باید وضعیت پرداخت درگاه مشخص شود؛ سپس سفارش را لغو کنید."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if order.stock_released_at is None:
+                items = list(
+                    OrderItem.objects.filter(order=order)
+                    .order_by("product_id", "id")
+                    .values("product_id", "quantity")
+                )
+
+                quantities = {}
+                for item in items:
+                    product_id = item["product_id"]
+                    quantities[product_id] = (
+                        quantities.get(product_id, 0) + item["quantity"]
+                    )
+
+                product_ids = sorted(quantities)
+                if product_ids:
+                    locked_products = list(
+                        Product.objects.select_for_update()
+                        .filter(pk__in=product_ids)
+                        .order_by("pk")
+                        .values_list("pk", flat=True)
+                    )
+                    existing_ids = set(locked_products)
+
+                    for product_id in product_ids:
+                        if product_id in existing_ids:
+                            Product.objects.filter(pk=product_id).update(
+                                stock_remaining=F("stock_remaining") + quantities[product_id]
+                            )
+
+                order.stock_released_at = timezone.now()
+
+            order.status_buy = "cancelled"
+            order.save(update_fields=[
+                "status_buy",
+                "stock_released_at",
+                "updated_at",
+            ])
+
+        return Response(
+            {
+                "message": "سفارش لغو شد و موجودی رزروشده آزاد شد.",
+                "order_id": order.pk,
+                "status_buy": order.status_buy,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class ZarinPalPaymentStartView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -863,6 +974,16 @@ class ZarinPalCallbackView(APIView):
             order = Order.objects.select_for_update().get(
                 pk=locked_payment.order_id
             )
+
+            if order.status_buy == "cancelled":
+                locked_payment.status = Payment.STATUS_FAILED
+                locked_payment.verification_started_at = None
+                locked_payment.gateway_message = "Order was cancelled before payment finalization."
+                locked_payment.save(update_fields=[
+                    "status", "verification_started_at",
+                    "gateway_message", "updated_at",
+                ])
+                return self._redirect("failed", order_id)
 
             # آخرین کنترل مبلغ، پس از پاسخ درگاه و پیش از ثبت پرداخت
             receipt = Receipt.objects.select_for_update().filter(

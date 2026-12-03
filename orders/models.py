@@ -72,7 +72,7 @@ class Cart(TimeMixin):
 
 class Order(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
-    status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده')], default='pending', verbose_name=_("وضعیت خرید"))
+    status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده'), ('cancelled', 'لغو شده')], default='pending', verbose_name=_("وضعیت خرید"))
     status_payment = models.CharField(max_length=20, choices=[('Paid', 'پرداخت شد'), ('Not_Paid', 'پرداخت نشد')], default='Not_Paid', verbose_name=_("وضعیت پرداخت"))
     snapping_province = models.CharField(max_length=255, null=True, blank=True)
     snapping_city = models.CharField(max_length=255, null=True, blank=True)
@@ -80,6 +80,7 @@ class Order(TimeMixin):
     snapping_zip_code = models.CharField(max_length=255, null=True, blank=True)
     idempotency_key = models.CharField(max_length=64, null=True, blank=True)
     idempotency_request_hash = models.CharField(max_length=64, null=True, blank=True)
+    stock_released_at = models.DateTimeField(null=True, blank=True, verbose_name=_("زمان آزادسازی موجودی"))
 
     class Meta:
         constraints = [
