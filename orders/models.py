@@ -1,3 +1,4 @@
+from django.conf import settings
 # DELETE FROM django_migrations WHERE app = 'orders';
 from datetime import timedelta
 from django.utils import timezone
@@ -72,7 +73,7 @@ class Cart(TimeMixin):
 
 class Order(TimeMixin):
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, verbose_name=_("کاربر"))
-    status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده'), ('cancelled', 'لغو شده')], default='pending', verbose_name=_("وضعیت خرید"))
+    status_buy = models.CharField(max_length=20, choices=[('pending', 'در انتظار'), ('processing', 'در حال پردازش'), ('shipped', 'ارسال شده'), ('delivered', 'تحویل شده'), ('cancelled', 'لغو شده')], default='pending', verbose_name=_("وضعیت خرید"))
     status_payment = models.CharField(max_length=20, choices=[('Paid', 'پرداخت شد'), ('Not_Paid', 'پرداخت نشد')], default='Not_Paid', verbose_name=_("وضعیت پرداخت"))
     snapping_province = models.CharField(max_length=255, null=True, blank=True)
     snapping_city = models.CharField(max_length=255, null=True, blank=True)
@@ -252,3 +253,31 @@ class Payment(TimeMixin):
 
     def __str__(self):
         return f"Payment {self.pk} - Order {self.order_id} - {self.status}"
+
+class OrderStatusHistory(models.Model):
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.CASCADE,
+        related_name="status_history",
+        verbose_name=_("سفارش"),
+    )
+    from_status = models.CharField(max_length=20, verbose_name=_("وضعیت قبلی"))
+    to_status = models.CharField(max_length=20, verbose_name=_("وضعیت جدید"))
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_status_changes",
+        verbose_name=_("تغییردهنده"),
+    )
+    changed_at = models.DateTimeField(default=timezone.now, db_index=True)
+    note = models.CharField(max_length=500, blank=True, verbose_name=_("توضیحات"))
+
+    class Meta:
+        ordering = ("-changed_at", "-id")
+        verbose_name = _("تاریخچه وضعیت سفارش")
+        verbose_name_plural = _("تاریخچه وضعیت سفارش‌ها")
+
+    def __str__(self):
+        return f"Order #{self.order_id}: {self.from_status} → {self.to_status}"

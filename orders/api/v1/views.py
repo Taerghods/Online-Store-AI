@@ -16,7 +16,7 @@ from django.db.models import F
 from accounts.models import Address
 from django.conf import settings
 from django.shortcuts import redirect
-from orders.models import Order, OrderItem, Receipt, Payment
+from orders.models import Order, OrderItem, Receipt, Payment, OrderStatusHistory
 from orders.services.zarinpal import (ZarinPalError, request_payment, verify_payment, start_pay_url)
 
 
@@ -614,12 +614,21 @@ class OrderCancelView(APIView):
 
                 order.stock_released_at = timezone.now()
 
+            previous_status = order.status_buy
             order.status_buy = "cancelled"
             order.save(update_fields=[
                 "status_buy",
                 "stock_released_at",
                 "updated_at",
             ])
+
+            OrderStatusHistory.objects.create(
+                order=order,
+                from_status=previous_status,
+                to_status="cancelled",
+                changed_by=request.user,
+                note="لغو سفارش توسط کاربر",
+            )
 
         return Response(
             {
@@ -1032,3 +1041,90 @@ class ZarinPalCallbackView(APIView):
             order.save(update_fields=["status_payment", "updated_at"])
 
         return self._redirect("success", order_id)
+
+
+class OrderStatusUpdateView(APIView):
+    """
+    Update an order through the controlled lifecycle:
+    pending -> processing -> shipped -> delivered.
+    Only operators and superusers may perform this action.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    allowed_transitions = {
+        "pending": "processing",
+        "processing": "shipped",
+        "shipped": "delivered",
+    }
+
+    def patch(self, request, order_id):
+        user = request.user
+
+        if not (user.is_superuser or getattr(user, "role", None) == "operator"):
+            return Response(
+                {"detail": "شما مجوز تغییر وضعیت سفارش را ندارید."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        new_status = request.data.get("status_buy")
+        note = str(request.data.get("note", "")).strip()
+
+        valid_statuses = dict(Order._meta.get_field("status_buy").choices)
+        if new_status not in valid_statuses:
+            return Response(
+                {"detail": "وضعیت ارسال‌شده معتبر نیست."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if len(note) > 500:
+            return Response(
+                {"detail": "توضیحات نباید بیشتر از ۵۰۰ کاراکتر باشد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            try:
+                order = Order.objects.select_for_update().get(pk=order_id)
+            except Order.DoesNotExist:
+                return Response(
+                    {"detail": "سفارش پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            old_status = order.status_buy
+
+            if old_status == new_status:
+                return Response({
+                    "detail": "وضعیت سفارش تغییری نکرده است.",
+                    "status_buy": order.status_buy,
+                }, status=status.HTTP_200_OK)
+
+            expected_status = self.allowed_transitions.get(old_status)
+            if expected_status != new_status:
+                return Response(
+                    {"detail": "این انتقال وضعیت مجاز نیست."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if new_status in ("processing", "shipped", "delivered") and order.status_payment != "Paid":
+                return Response(
+                    {"detail": "برای تغییر وضعیت سفارش، پرداخت باید تأیید شده باشد."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            order.status_buy = new_status
+            order.save(update_fields=["status_buy"])
+
+            OrderStatusHistory.objects.create(
+                order=order,
+                from_status=old_status,
+                to_status=new_status,
+                changed_by=user,
+                note=note,
+            )
+
+        return Response({
+            "detail": "وضعیت سفارش با موفقیت تغییر کرد.",
+            "status_buy": order.status_buy,
+        }, status=status.HTTP_200_OK)
