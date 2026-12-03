@@ -242,118 +242,6 @@ class CheckoutIdempotencyTests(TestCase):
         self.assertEqual(self.product.stock_remaining, 10)
 
 
-class CheckoutIdempotencyTests(TestCase):
-    def setUp(self):
-        from orders.models import Order, OrderItem, Receipt
-
-        self.Order = Order
-        self.OrderItem = OrderItem
-        self.Receipt = Receipt
-
-        self.client = APIClient()
-        self.user = CustomUser.objects.create_user(
-            username="checkout_user",
-            email="checkout@example.com",
-            password="test12345",
-        )
-        self.client.force_authenticate(user=self.user)
-
-        self.category = Category.objects.create(name="Checkout Category")
-        self.product = Product.objects.create(
-            name="Checkout Product",
-            brand="Test Brand",
-            stock=10,
-            stock_remaining=10,
-            price=1000,
-            category=self.category,
-        )
-
-        self.url = "/orders_api/checkout/"
-        self.key = "checkout-test-key-001"
-        self.payload = {
-            "cart_items": [
-                {"product_id": self.product.id, "quantity": 2}
-            ],
-            "new_address": {
-                "province": "Test Province",
-                "city": "Test City",
-                "street": "Test Street",
-                "zip_code": "1234567890",
-            },
-            "discount_code": None,
-        }
-
-    def checkout(self, payload=None, key=None):
-        return self.client.post(
-            self.url,
-            self.payload if payload is None else payload,
-            format="json",
-            HTTP_IDEMPOTENCY_KEY=key or self.key,
-        )
-
-    def test_checkout_creates_order_and_reserves_stock(self):
-        response = self.checkout()
-
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(self.Order.objects.filter(user=self.user).count(), 1)
-        self.assertEqual(self.OrderItem.objects.count(), 1)
-        self.assertEqual(self.Receipt.objects.count(), 1)
-
-        self.product.refresh_from_db()
-        self.assertEqual(self.product.stock_remaining, 8)
-
-    def test_retry_with_same_key_returns_existing_order(self):
-        first_response = self.checkout()
-        second_response = self.checkout()
-
-        self.assertEqual(first_response.status_code, 201)
-        self.assertEqual(second_response.status_code, 200)
-        self.assertEqual(
-            first_response.data["order"]["id"],
-            second_response.data["order"]["id"],
-        )
-        self.assertEqual(self.Order.objects.filter(user=self.user).count(), 1)
-        self.assertEqual(self.OrderItem.objects.count(), 1)
-
-        self.product.refresh_from_db()
-        self.assertEqual(self.product.stock_remaining, 8)
-
-    def test_same_key_with_different_payload_returns_conflict(self):
-        first_response = self.checkout()
-
-        changed_payload = {
-            **self.payload,
-            "cart_items": [
-                {"product_id": self.product.id, "quantity": 3}
-            ],
-        }
-        second_response = self.checkout(payload=changed_payload)
-
-        self.assertEqual(first_response.status_code, 201)
-        self.assertEqual(second_response.status_code, 409)
-        self.assertEqual(self.Order.objects.filter(user=self.user).count(), 1)
-
-        self.product.refresh_from_db()
-        self.assertEqual(self.product.stock_remaining, 8)
-
-    def test_insufficient_stock_does_not_create_order(self):
-        insufficient_payload = {
-            **self.payload,
-            "cart_items": [
-                {"product_id": self.product.id, "quantity": 11}
-            ],
-        }
-        response = self.checkout(payload=insufficient_payload)
-
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.Order.objects.filter(user=self.user).count(), 0)
-        self.assertEqual(self.OrderItem.objects.count(), 0)
-        self.assertEqual(self.Receipt.objects.count(), 0)
-
-        self.product.refresh_from_db()
-        self.assertEqual(self.product.stock_remaining, 10)
-
-
 class OrderHistoryAPITests(TestCase):
     def setUp(self):
         from orders.models import Order, OrderItem, Receipt
@@ -869,3 +757,112 @@ class ZarinPalConcurrentCallbackTests(TransactionTestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.payment.status, Payment.STATUS_PAID)
         self.assertEqual(self.order.status_payment, "Paid")
+
+
+class OrderShipmentAPITests(TestCase):
+    def setUp(self):
+        from orders.models import Order, OrderItem, Receipt, Shipment
+
+        self.Order = Order
+        self.Shipment = Shipment
+        self.client = APIClient()
+        self.customer = CustomUser.objects.create_user(
+            username="shipment_customer",
+            email="shipment_customer@example.com",
+            password="test12345",
+        )
+        self.operator = CustomUser.objects.create_user(
+            username="shipment_operator",
+            email="shipment_operator@example.com",
+            password="test12345",
+            role="operator",
+        )
+        self.category = Category.objects.create(name="Shipment Category")
+        self.product = Product.objects.create(
+            name="Shipment Product",
+            brand="Test",
+            stock=10,
+            stock_remaining=10,
+            price=1000,
+            category=self.category,
+        )
+        self.order = Order.objects.create(
+            user=self.customer,
+            status_buy="processing",
+            status_payment="Paid",
+            idempotency_key="shipment-order-001",
+        )
+        OrderItem.objects.create(
+            order=self.order, product=self.product, quantity=1
+        )
+        Receipt.objects.create(order=self.order)
+        self.url = f"/orders_api/orders/{self.order.id}/shipment/"
+
+    def test_operator_can_create_and_update_shipment(self):
+        self.client.force_authenticate(user=self.operator)
+
+        response = self.client.patch(self.url, {
+            "carrier": "پست",
+            "tracking_number": "123456789",
+            "note": "ارسال عادی",
+        }, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["shipment"]["tracking_number"], "123456789")
+
+        response = self.client.patch(self.url, {
+            "carrier": "تیپاکس",
+            "tracking_number": "987654321",
+            "note": "ارسال سریع",
+        }, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.Shipment.objects.get(order=self.order).carrier, "تیپاکس")
+
+    def test_customer_cannot_update_shipment(self):
+        self.client.force_authenticate(user=self.customer)
+
+        response = self.client.patch(self.url, {
+            "carrier": "پست",
+            "tracking_number": "123456789",
+        }, format="json")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.Shipment.objects.filter(order=self.order).exists())
+
+    def test_shipment_requires_carrier_and_tracking_number(self):
+        self.client.force_authenticate(user=self.operator)
+
+        response = self.client.patch(self.url, {
+            "carrier": "پست",
+        }, format="json")
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_order_cannot_be_shipped_without_tracking_information(self):
+        self.client.force_authenticate(user=self.operator)
+
+        response = self.client.patch(
+            f"/orders_api/orders/{self.order.id}/status/",
+            {"status_buy": "shipped"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status_buy, "processing")
+
+    def test_order_history_includes_shipment_information(self):
+        self.Shipment.objects.create(
+            order=self.order,
+            carrier="پست",
+            tracking_number="TRACK-123",
+        )
+        self.client.force_authenticate(user=self.customer)
+
+        response = self.client.get("/orders_api/history/")
+
+        self.assertEqual(response.status_code, 200)
+        order_data = response.data["orders"][0]
+        self.assertEqual(order_data["shipment"]["carrier"], "پست")
+        self.assertEqual(order_data["shipment"]["tracking_number"], "TRACK-123")

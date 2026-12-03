@@ -287,17 +287,34 @@ class OrderHistoryReceiptSerializer(serializers.ModelSerializer):
         fields = ['id', 'total_price', 'final_price', 'discount_code', 'created_at']
 
 
+class OrderHistoryShipmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Shipment
+        fields = [
+            "carrier", "tracking_number", "note",
+            "shipped_at", "delivered_at",
+        ]
+        read_only_fields = fields
+
+
 class OrderHistorySerializer(serializers.ModelSerializer):
     items = OrderHistoryItemSerializer(source='orderitem_set', many=True, read_only=True)
     receipt = OrderHistoryReceiptSerializer(read_only=True)
     address = serializers.SerializerMethodField()
+    shipment = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
             'id', 'status_buy', 'status_payment', 'created_at',
-            'address', 'items', 'receipt',
+            'address', 'items', 'receipt', 'shipment',
         ]
+
+    def get_shipment(self, obj):
+        shipment = getattr(obj, "shipment", None)
+        if shipment is None:
+            return None
+        return OrderHistoryShipmentSerializer(shipment).data
 
     def get_address(self, obj):
         return {

@@ -142,6 +142,24 @@
                        style="height:260px;z-index:1"></div>`
                 : '<p class="mt-2 text-xs text-gray-400">برای این سفارش موقعیت روی نقشه ثبت نشده است.</p>';
 
+            const shipment = order.shipment || null;
+            const shipmentMarkup = shipment ? `
+                <section class="mb-4 rounded-lg border border-blue-100 bg-blue-50 p-4">
+                    <h3 class="mb-3 font-semibold text-gray-800">اطلاعات ارسال و رهگیری</h3>
+                    <div class="grid gap-2 text-sm sm:grid-cols-2">
+                        <p><span class="text-gray-500">شرکت حمل‌ونقل:</span>
+                            <strong>${escapeHtml(shipment.carrier)}</strong></p>
+                        <p><span class="text-gray-500">کد رهگیری:</span>
+                            <strong dir="ltr" class="inline-block">${escapeHtml(shipment.tracking_number)}</strong></p>
+                        <p><span class="text-gray-500">زمان ارسال:</span>
+                            ${escapeHtml(dateText(shipment.shipped_at))}</p>
+                        <p><span class="text-gray-500">زمان تحویل:</span>
+                            ${escapeHtml(dateText(shipment.delivered_at))}</p>
+                    </div>
+                    ${shipment.note ? `<p class="mt-3 border-t border-blue-100 pt-2 text-sm text-gray-600">توضیحات: ${escapeHtml(shipment.note)}</p>` : ''}
+                </section>
+            ` : '';
+
             const paid = isPaid(order.status_payment);
             const finalPrice = receipt.final_price ?? receipt.total_price ?? 0;
 
@@ -160,6 +178,7 @@
                     <div class="mb-4 divide-y divide-gray-100">
                         ${items || '<p class="py-3 text-sm text-gray-500">موردی برای این سفارش ثبت نشده است.</p>'}
                     </div>
+                    ${shipmentMarkup}
                     <div class="flex flex-wrap items-end justify-between gap-4 border-t border-gray-100 pt-4">
                         <div class="text-sm text-gray-500">
                             <p class="font-semibold text-gray-700">آدرس تحویل</p>

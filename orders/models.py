@@ -291,3 +291,24 @@ class OrderStatusHistory(models.Model):
 
     def __str__(self):
         return f"Order #{self.order_id}: {self.from_status} → {self.to_status}"
+
+
+class Shipment(TimeMixin):
+    order = models.OneToOneField(
+        Order,
+        on_delete=models.CASCADE,
+        related_name="shipment",
+        verbose_name=_("سفارش"),
+    )
+    carrier = models.CharField(max_length=100, verbose_name=_("شرکت حمل‌ونقل"))
+    tracking_number = models.CharField(max_length=120, verbose_name=_("کد رهگیری"))
+    note = models.CharField(max_length=500, blank=True, verbose_name=_("توضیحات ارسال"))
+    shipped_at = models.DateTimeField(null=True, blank=True, verbose_name=_("زمان ارسال"))
+    delivered_at = models.DateTimeField(null=True, blank=True, verbose_name=_("زمان تحویل"))
+
+    class Meta:
+        verbose_name = _("اطلاعات ارسال")
+        verbose_name_plural = _("اطلاعات ارسال سفارش‌ها")
+
+    def __str__(self):
+        return f"Shipment for order #{self.order_id} - {self.tracking_number}"

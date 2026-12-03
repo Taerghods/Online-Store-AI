@@ -110,3 +110,17 @@ class OrderStatusHistoryAdmin(OperatorOnlyAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(Shipment)
+class ShipmentAdmin(OperatorOnlyAdmin):
+    list_display = (
+        "order", "carrier", "tracking_number",
+        "shipped_at", "delivered_at",
+    )
+    list_filter = ("carrier", "shipped_at", "delivered_at")
+    search_fields = (
+        "tracking_number", "carrier", "order__user__username",
+    )
+    readonly_fields = ("shipped_at", "delivered_at", "created_at", "updated_at")
+    ordering = ("-created_at",)

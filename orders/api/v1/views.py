@@ -16,7 +16,7 @@ from django.db.models import F
 from accounts.models import Address
 from django.conf import settings
 from django.shortcuts import redirect
-from orders.models import Order, OrderItem, Receipt, Payment, OrderStatusHistory
+from orders.models import Order, OrderItem, Receipt, Payment, OrderStatusHistory, Shipment
 from orders.services.zarinpal import (ZarinPalError, request_payment, verify_payment, start_pay_url)
 
 
@@ -504,7 +504,7 @@ class OrderHistoryView(APIView):
     def get(self, request):
         orders = (
             Order.objects.filter(user=request.user)
-            .select_related('receipt')
+            .select_related('receipt', 'shipment')
             .prefetch_related('orderitem_set__product')
             .order_by('-created_at', '-id')[:100]
         )
@@ -1117,8 +1117,23 @@ class OrderStatusUpdateView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
 
+            if new_status == "shipped" and not Shipment.objects.filter(order=order).exists():
+                return Response(
+                    {"detail": "ابتدا شرکت حمل‌ونقل و کد رهگیری را ثبت کنید."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
             order.status_buy = new_status
-            order.save(update_fields=["status_buy"])
+            order.save(update_fields=["status_buy", "updated_at"])
+
+            if new_status == "shipped":
+                Shipment.objects.filter(order=order, shipped_at__isnull=True).update(
+                    shipped_at=timezone.now()
+                )
+            elif new_status == "delivered":
+                Shipment.objects.filter(order=order, delivered_at__isnull=True).update(
+                    delivered_at=timezone.now()
+                )
 
             OrderStatusHistory.objects.create(
                 order=order,
@@ -1132,3 +1147,67 @@ class OrderStatusUpdateView(APIView):
             "detail": "وضعیت سفارش با موفقیت تغییر کرد.",
             "status_buy": order.status_buy,
         }, status=status.HTTP_200_OK)
+
+
+class OrderShipmentUpdateView(APIView):
+    """Create or update carrier and tracking details for an order."""
+
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, order_id):
+        user = request.user
+        if not (user.is_superuser or getattr(user, "role", None) == "operator"):
+            return Response(
+                {"detail": "شما مجوز ثبت اطلاعات ارسال را ندارید."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        carrier = str(request.data.get("carrier", "")).strip()
+        tracking_number = str(request.data.get("tracking_number", "")).strip()
+        note = str(request.data.get("note", "")).strip()
+
+        if not carrier or not tracking_number:
+            return Response(
+                {"detail": "نام شرکت حمل‌ونقل و کد رهگیری الزامی است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(carrier) > 100 or len(tracking_number) > 120 or len(note) > 500:
+            return Response(
+                {"detail": "طول یکی از فیلدهای اطلاعات ارسال بیش از حد مجاز است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            try:
+                order = Order.objects.select_for_update().get(pk=order_id)
+            except Order.DoesNotExist:
+                return Response(
+                    {"detail": "سفارش پیدا نشد."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if order.status_buy in ("pending", "cancelled", "delivered"):
+                return Response(
+                    {"detail": "برای این وضعیت سفارش امکان ویرایش اطلاعات ارسال وجود ندارد."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            shipment, created = Shipment.objects.update_or_create(
+                order=order,
+                defaults={
+                    "carrier": carrier,
+                    "tracking_number": tracking_number,
+                    "note": note,
+                },
+            )
+
+        return Response({
+            "detail": "اطلاعات ارسال با موفقیت ثبت شد.",
+            "shipment": {
+                "carrier": shipment.carrier,
+                "tracking_number": shipment.tracking_number,
+                "note": shipment.note,
+                "shipped_at": shipment.shipped_at,
+                "delivered_at": shipment.delivered_at,
+            },
+        }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

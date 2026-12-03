@@ -1169,88 +1169,117 @@
     document.getElementById('checkout-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         if (checkoutSubmitting) return;
+
         checkoutSubmitting = true;
         const submitButton = document.querySelector('#checkout-form button[type="submit"]');
-        if (submitButton) { submitButton.disabled = true; submitButton.dataset.originalText = submitButton.textContent; submitButton.textContent = 'در حال ثبت...'; }
-        const addressId = document.getElementById('address-select').value;
-        const newProvince = document.getElementById('new-province').value;
-        const newCity = document.getElementById('new-city').value;
-        const newStreet = document.getElementById('new-street').value;
-        const newZipCode = document.getElementById('new-zip-code').value;
-        const discountCode = document.getElementById('discount-code').value;
+        if (submitButton) {
+            submitButton.disabled = true;
+            submitButton.dataset.originalText = submitButton.textContent;
+            submitButton.textContent = 'در حال ثبت...';
+        }
+
         const csrfToken = getCookie('csrftoken');
-        const cartItems = [];
+        const pendingKeyName = 'checkoutIdempotencyKey';
+        const pendingPayloadName = 'checkoutPendingPayload';
+        const pendingFingerprintName = 'checkoutPayloadFingerprint';
+
         try {
-            console.log('Fetching cart for checkout');
-            const cartResponse = await fetchWithAuth('/orders_api/cart/', {
-                method: 'GET',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include'
-            });
-            if (!cartResponse.ok) {
-                let errorMessage = 'خطا در دریافت سبد خرید';
-                try {
-                    const errorData = await cartResponse.json();
-                    console.log('Fetch Cart for Checkout - Error Data:', errorData);
-                    errorMessage = errorData.error || `Server error: ${cartResponse.status}`;
-                } catch (e) {
-                    console.error('Failed to parse error response:', e);
-                    errorMessage = `Server error: ${cartResponse.status}`;
+            let checkoutKey = sessionStorage.getItem(pendingKeyName);
+            let checkoutPayload = sessionStorage.getItem(pendingPayloadName);
+
+            // If a previous request may have reached the server, retry its exact
+            // payload and key before reading the cart (which may already be empty).
+            if (!checkoutKey || !checkoutPayload) {
+                sessionStorage.removeItem(pendingKeyName);
+                sessionStorage.removeItem(pendingPayloadName);
+                sessionStorage.removeItem(pendingFingerprintName);
+
+                const addressId = document.getElementById('address-select').value;
+                const newProvince = document.getElementById('new-province').value;
+                const newCity = document.getElementById('new-city').value;
+                const newStreet = document.getElementById('new-street').value;
+                const newZipCode = document.getElementById('new-zip-code').value;
+                const discountCode = document.getElementById('discount-code').value;
+
+                console.log('Fetching cart for checkout');
+                const cartResponse = await fetchWithAuth('/orders_api/cart/', {
+                    method: 'GET',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include'
+                });
+
+                if (!cartResponse.ok) {
+                    let errorMessage = 'خطا در دریافت سبد خرید';
+                    try {
+                        const errorData = await cartResponse.json();
+                        errorMessage = errorData.error || `Server error: ${cartResponse.status}`;
+                    } catch (parseError) {
+                        console.error('Failed to parse cart response:', parseError);
+                        errorMessage = `Server error: ${cartResponse.status}`;
+                    }
+                    throw new Error(errorMessage);
                 }
-                throw new Error(errorMessage);
-            }
-            const cart = await cartResponse.json();
-            console.log('Cart for Checkout - API Response:', cart);
-            cart.items.forEach(item => {
-                cartItems.push({
+
+                const cart = await cartResponse.json();
+                console.log('Cart for Checkout - API Response:', cart);
+
+                const cartItems = (cart.items || []).map(item => ({
                     product_id: Number(item.product_id ?? item.product?.id),
                     quantity: Number(item.quantity)
-                });
-            });
-            if (cartItems.length === 0) {
-                showError('سبد خرید خالی است');
-                return;
-            }
-            if (cartItems.some(item => !Number.isInteger(item.product_id) || item.product_id <= 0 || !Number.isInteger(item.quantity) || item.quantity <= 0)) {
-                throw new Error('اطلاعات محصولات سبد خرید معتبر نیست؛ صفحه را تازه‌سازی کنید.');
-            }
-            const data = {
-                cart_items: cartItems,
-                discount_code: discountCode || null
-            };
-            if (addressId) {
-                data.address_id = addressId;
-            } else if (newProvince && newCity && newStreet && newZipCode) {
-                data.new_address = {
-                    province: newProvince,
-                    city: newCity,
-                    street: newStreet,
-                    zip_code: newZipCode,
-                    latitude: Number(document.getElementById('new-latitude').value),
-                    longitude: Number(document.getElementById('new-longitude').value)
+                }));
+
+                if (cartItems.length === 0) {
+                    showError('سبد خرید خالی است');
+                    return;
+                }
+
+                if (cartItems.some(item =>
+                    !Number.isInteger(item.product_id) || item.product_id <= 0 ||
+                    !Number.isInteger(item.quantity) || item.quantity <= 0
+                )) {
+                    throw new Error('اطلاعات محصولات سبد خرید معتبر نیست؛ صفحه را تازه‌سازی کنید.');
+                }
+
+                const data = {
+                    cart_items: cartItems,
+                    discount_code: discountCode || null
                 };
 
-                if (!document.getElementById('new-latitude').value ||
-                    !document.getElementById('new-longitude').value) {
-                    throw new Error('لطفاً موقعیت تحویل را روی نقشه انتخاب کنید.');
-                }
-            } else {
-                showError('لطفاً یک آدرس انتخاب کنید یا آدرس جدید وارد کنید');
-                return;
-            }
-            const checkoutPayload = JSON.stringify(data);
-            const storedFingerprint = sessionStorage.getItem('checkoutPayloadFingerprint');
-            let checkoutKey = sessionStorage.getItem('checkoutIdempotencyKey');
+                if (addressId) {
+                    data.address_id = addressId;
+                } else if (newProvince && newCity && newStreet && newZipCode) {
+                    const latitude = document.getElementById('new-latitude').value;
+                    const longitude = document.getElementById('new-longitude').value;
 
-            if (!checkoutKey || storedFingerprint !== checkoutPayload) {
+                    if (!latitude || !longitude) {
+                        throw new Error('لطفاً موقعیت تحویل را روی نقشه انتخاب کنید.');
+                    }
+
+                    data.new_address = {
+                        province: newProvince,
+                        city: newCity,
+                        street: newStreet,
+                        zip_code: newZipCode,
+                        latitude: Number(latitude),
+                        longitude: Number(longitude)
+                    };
+                } else {
+                    showError('لطفاً یک آدرس انتخاب کنید یا آدرس جدید وارد کنید');
+                    return;
+                }
+
+                checkoutPayload = JSON.stringify(data);
                 checkoutKey = (window.crypto && typeof window.crypto.randomUUID === 'function')
                     ? window.crypto.randomUUID()
                     : `${Date.now()}-${Math.random().toString(36).slice(2)}`.slice(0, 64);
-                sessionStorage.setItem('checkoutIdempotencyKey', checkoutKey);
-                sessionStorage.setItem('checkoutPayloadFingerprint', checkoutPayload);
+
+                // Persist the exact request before sending it to the server.
+                sessionStorage.setItem(pendingKeyName, checkoutKey);
+                sessionStorage.setItem(pendingPayloadName, checkoutPayload);
+                sessionStorage.setItem(pendingFingerprintName, checkoutPayload);
             }
 
-            console.log('Submitting checkout with data:', data);
+            console.log('Submitting checkout with idempotency key:', checkoutKey);
             const response = await fetchWithAuth('/orders_api/checkout/', {
                 method: 'POST',
                 headers: {
@@ -1261,12 +1290,14 @@
                 body: checkoutPayload,
                 credentials: 'include'
             });
+
             if (!response.ok) {
                 let errorMessage = 'خطا در ثبت سفارش';
                 try {
                     const errorData = await response.json();
                     console.log('Checkout - Error Data:', errorData);
                     errorMessage = errorData.error || errorData.detail || `Server error: ${response.status}`;
+
                     if (errorData.address_id) {
                         errorMessage = 'آدرس انتخاب‌شده نامعتبر است';
                     } else if (errorData.new_address) {
@@ -1276,15 +1307,30 @@
                     } else if (errorData.cart_items) {
                         errorMessage = 'آیتم‌های سبد خرید نامعتبر هستند';
                     }
-                } catch (e) {
-                    console.error('Failed to parse error response:', e);
+                } catch (parseError) {
+                    console.error('Failed to parse checkout response:', parseError);
                     errorMessage = `Server error: ${response.status}`;
                 }
+
+                // A 400 response means the server rejected the request before
+                // creating an order, so the user can correct the checkout data.
+                // For network errors and other statuses, keep the pending request.
+                if (response.status === 400) {
+                    sessionStorage.removeItem(pendingKeyName);
+                    sessionStorage.removeItem(pendingPayloadName);
+                    sessionStorage.removeItem(pendingFingerprintName);
+                }
+
                 throw new Error(errorMessage);
             }
+
             const result = await response.json();
-            sessionStorage.removeItem('checkoutIdempotencyKey');
-            sessionStorage.removeItem('checkoutPayloadFingerprint');
+
+            // Clear the pending request only after a successful response.
+            sessionStorage.removeItem(pendingKeyName);
+            sessionStorage.removeItem(pendingPayloadName);
+            sessionStorage.removeItem(pendingFingerprintName);
+
             console.log('Checkout - API Response:', result);
             showError('سفارش با موفقیت ثبت شد');
             cartQuantities = {};
@@ -1297,7 +1343,10 @@
             showError(error.message);
         } finally {
             checkoutSubmitting = false;
-            if (submitButton) { submitButton.disabled = false; submitButton.textContent = submitButton.dataset.originalText || 'ثبت سفارش'; }
+            if (submitButton) {
+                submitButton.disabled = false;
+                submitButton.textContent = submitButton.dataset.originalText || 'ثبت سفارش';
+            }
         }
     });
 
