@@ -1,3 +1,4 @@
+from django.test import TransactionTestCase
 import json
 
 from django.test import TestCase
@@ -667,3 +668,204 @@ class ZarinPalPaymentTests(TestCase):
         self.assertEqual(self.order.status_payment, "Not_Paid")
 
         mock_verify.assert_called_once()
+
+
+    @patch(
+        "orders.api.v1.views.verify_payment",
+        return_value={
+            "code": 100,
+            "ref_id": 987654322,
+            "message": "Paid",
+        },
+    )
+    def test_duplicate_success_callback_is_idempotent(self, mock_verify):
+        payment = Payment.objects.create(
+            order=self.order,
+            amount_toman=12500,
+            amount_rial=125000,
+            authority="DUPLICATE_CALLBACK_AUTHORITY",
+            status=Payment.STATUS_PENDING,
+        )
+
+        params = {
+            "Authority": payment.authority,
+            "Status": "OK",
+        }
+
+        first_response = self.client.get(self.callback_url, params)
+        second_response = self.client.get(self.callback_url, params)
+
+        self.assertEqual(first_response.status_code, 302)
+        self.assertEqual(second_response.status_code, 302)
+        self.assertIn("payment=success", second_response.url)
+
+        payment.refresh_from_db()
+        self.order.refresh_from_db()
+
+        self.assertEqual(payment.status, Payment.STATUS_PAID)
+        self.assertEqual(payment.ref_id, "987654322")
+        self.assertEqual(self.order.status_payment, "Paid")
+        mock_verify.assert_called_once()
+
+    def test_callback_rejects_payment_when_order_total_changed(self):
+        payment = Payment.objects.create(
+            order=self.order,
+            amount_toman=12500,
+            amount_rial=125000,
+            authority="AMOUNT_MISMATCH_AUTHORITY",
+            status=Payment.STATUS_PENDING,
+        )
+
+        # مبلغ رسید پس از ایجاد درخواست پرداخت تغییر کرده است.
+        Receipt.objects.filter(pk=self.receipt.pk).update(
+            final_price=13000
+        )
+
+        with patch("orders.api.v1.views.verify_payment") as mock_verify:
+            response = self.client.get(
+                self.callback_url,
+                {
+                    "Authority": payment.authority,
+                    "Status": "OK",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("payment=failed", response.url)
+
+        payment.refresh_from_db()
+        self.order.refresh_from_db()
+
+        self.assertEqual(payment.status, Payment.STATUS_FAILED)
+        self.assertEqual(self.order.status_payment, "Not_Paid")
+        self.assertIn("amount", payment.gateway_message.lower())
+        mock_verify.assert_not_called()
+
+    def test_duplicate_callback_while_verification_is_running_is_not_verified_again(self):
+        from django.utils import timezone
+
+        payment = Payment.objects.create(
+            order=self.order,
+            amount_toman=12500,
+            amount_rial=125000,
+            authority="VERIFYING_CALLBACK_AUTHORITY",
+            status=Payment.STATUS_VERIFYING,
+            verification_started_at=timezone.now(),
+        )
+
+        with patch("orders.api.v1.views.verify_payment") as mock_verify:
+            response = self.client.get(
+                self.callback_url,
+                {
+                    "Authority": payment.authority,
+                    "Status": "OK",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("payment=processing", response.url)
+
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.STATUS_VERIFYING)
+        mock_verify.assert_not_called()
+
+
+    @patch("orders.api.v1.views.verify_payment")
+    def test_amount_changed_during_gateway_verification_is_rejected(self, mock_verify):
+        payment = Payment.objects.create(
+            order=self.order,
+            amount_toman=12500,
+            amount_rial=125000,
+            authority="LATE_AMOUNT_CHANGE_AUTHORITY",
+            status=Payment.STATUS_PENDING,
+        )
+
+        def change_amount(*args, **kwargs):
+            Receipt.objects.filter(pk=self.receipt.pk).update(final_price=13000)
+            return {"code": 100, "ref_id": 987654323, "message": "Paid"}
+
+        mock_verify.side_effect = change_amount
+
+        response = self.client.get(
+            self.callback_url,
+            {"Authority": payment.authority, "Status": "OK"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("payment=failed", response.url)
+        payment.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(payment.status, Payment.STATUS_FAILED)
+        self.assertEqual(self.order.status_payment, "Not_Paid")
+        mock_verify.assert_called_once()
+
+
+class ZarinPalConcurrentCallbackTests(TransactionTestCase):
+    def setUp(self):
+        self.user = CustomUser.objects.create_user(
+            username="zarinpal_concurrent_user",
+            email="zarinpal-concurrent@example.com",
+            password="test12345",
+        )
+        self.order = Order.objects.create(user=self.user)
+        self.receipt = Receipt.objects.create(order=self.order)
+        Receipt.objects.filter(pk=self.receipt.pk).update(final_price=12500)
+        self.payment = Payment.objects.create(
+            order=self.order,
+            amount_toman=12500,
+            amount_rial=125000,
+            authority="CONCURRENT_CALLBACK_AUTHORITY",
+            status=Payment.STATUS_PENDING,
+        )
+        self.callback_url = "/orders_api/payment/zarinpal/callback/"
+
+    def test_second_callback_waits_while_first_verifies(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from django.db import close_old_connections
+        from rest_framework.test import APIClient
+
+        verify_started = threading.Event()
+        release_verify = threading.Event()
+
+        def fake_verify(payment):
+            verify_started.set()
+            if not release_verify.wait(timeout=10):
+                raise AssertionError("Gateway verification timed out")
+            return {"code": 100, "ref_id": 987654324, "message": "Paid"}
+
+        def first_request():
+            close_old_connections()
+            try:
+                return APIClient().get(
+                    self.callback_url,
+                    {"Authority": self.payment.authority, "Status": "OK"},
+                )
+            finally:
+                close_old_connections()
+
+        with patch(
+            "orders.api.v1.views.verify_payment",
+            side_effect=fake_verify,
+        ) as mocked_verify:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(first_request)
+                try:
+                    self.assertTrue(verify_started.wait(timeout=5))
+                    second_response = APIClient().get(
+                        self.callback_url,
+                        {"Authority": self.payment.authority, "Status": "OK"},
+                    )
+                finally:
+                    release_verify.set()
+
+                first_response = future.result(timeout=10)
+
+            self.assertIn("payment=success", first_response.url)
+            self.assertIn("payment=processing", second_response.url)
+            mocked_verify.assert_called_once()
+
+        self.payment.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.STATUS_PAID)
+        self.assertEqual(self.order.status_payment, "Paid")

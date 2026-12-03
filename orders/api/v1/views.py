@@ -1,8 +1,10 @@
+from datetime import timedelta
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django.utils.translation import gettext_lazy as _
+from django.utils import timezone
 from orders.api.v1.serializer import *
 from products.models import Product, Discount
 from rest_framework.exceptions import ValidationError
@@ -647,7 +649,7 @@ class ZarinPalCallbackView(APIView):
     VERIFY_TIMEOUT = timedelta(minutes=2)
 
     def _redirect(self, result, order_id=None):
-        url = f"/?payment={result}"
+        url = f"/order_history/?payment={result}"
         if order_id is not None:
             url += f"&order_id={order_id}"
         return redirect(url)
@@ -692,6 +694,36 @@ class ZarinPalCallbackView(APIView):
                 return self._redirect("failed", order_id)
 
             if payment.status == Payment.STATUS_FAILED:
+                return self._redirect("failed", order_id)
+
+            # مبلغ ذخیره‌شده در Payment باید با رسید فعلی سفارش
+            # و تبدیل تومان به ریال مطابقت داشته باشد.
+            try:
+                receipt = Receipt.objects.get(order_id=payment.order_id)
+                expected_amount_toman = int(receipt.final_price or 0)
+            except (Receipt.DoesNotExist, TypeError, ValueError):
+                expected_amount_toman = 0
+
+            amount_matches = (
+                expected_amount_toman > 0
+                and payment.amount_toman == expected_amount_toman
+                and payment.amount_rial == expected_amount_toman * 10
+            )
+
+            if not amount_matches:
+                payment.status = Payment.STATUS_FAILED
+                payment.verification_started_at = None
+                payment.gateway_message = (
+                    "Payment amount does not match order total."
+                )
+                payment.save(
+                    update_fields=[
+                        "status",
+                        "verification_started_at",
+                        "gateway_message",
+                        "updated_at",
+                    ]
+                )
                 return self._redirect("failed", order_id)
 
             now = timezone.now()
@@ -831,6 +863,30 @@ class ZarinPalCallbackView(APIView):
             order = Order.objects.select_for_update().get(
                 pk=locked_payment.order_id
             )
+
+            # آخرین کنترل مبلغ، پس از پاسخ درگاه و پیش از ثبت پرداخت
+            receipt = Receipt.objects.select_for_update().filter(
+                order_id=locked_payment.order_id
+            ).first()
+            expected_amount = int(receipt.final_price or 0) if receipt else 0
+
+            if not (
+                expected_amount > 0
+                and locked_payment.amount_toman == expected_amount
+                and locked_payment.amount_rial == expected_amount * 10
+            ):
+                locked_payment.status = Payment.STATUS_FAILED
+                locked_payment.verification_started_at = None
+                locked_payment.gateway_message = (
+                    "Payment amount does not match order total."
+                )
+                locked_payment.save(update_fields=[
+                    "status",
+                    "verification_started_at",
+                    "gateway_message",
+                    "updated_at",
+                ])
+                return self._redirect("failed", order_id)
 
             locked_payment.status = Payment.STATUS_PAID
             locked_payment.gateway_code = code

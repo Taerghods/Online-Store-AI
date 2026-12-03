@@ -86,18 +86,74 @@
                             <p class="text-lg font-bold text-pink-700">${money(finalPrice)}</p>
                             ${paid
                                 ? '<span class="mt-2 inline-block text-xs font-semibold text-green-700">این سفارش تسویه شده است</span>'
-                                : `<button type="button" data-order-id="${escapeHtml(order.id)}" class="payment-placeholder mt-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600">پرداخت این سفارش</button>`}
+                                : `<button type="button" data-order-id="${escapeHtml(order.id)}" class="payment-button mt-2 rounded-lg bg-pink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-pink-700">پرداخت این سفارش</button>`}
                         </div>
                     </div>
                 </article>
             `;
         }).join('');
 
-        list.querySelectorAll('.payment-placeholder').forEach((button) => {
-            button.addEventListener('click', () => {
-                alert(`سفارش شماره ${button.dataset.orderId} ثبت شده و محفوظ است؛ اما درگاه پرداخت آنلاین هنوز به پروژه متصل نشده است. وضعیت سفارش تغییری نکرده است.`);
-            });
+        list.querySelectorAll('.payment-button').forEach((button) => {
+            button.addEventListener('click', () => startPayment(button));
         });
+    }
+
+
+    async function startPayment(button) {
+        const token = localStorage.getItem('access_token');
+
+        if (!token) {
+            window.location.href =
+                '/sign_in/?next=' + encodeURIComponent('/order_history/');
+            return;
+        }
+
+        const orderId = button.dataset.orderId;
+        const originalText = button.textContent;
+
+        button.disabled = true;
+        button.textContent = 'در حال اتصال به درگاه...';
+
+        try {
+            const response = await fetch(
+                `/orders_api/payment/zarinpal/${encodeURIComponent(orderId)}/`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({})
+                }
+            );
+
+            const data = await response.json().catch(() => ({}));
+
+            if (response.status === 401) {
+                window.location.href =
+                    '/sign_in/?next=' + encodeURIComponent('/order_history/');
+                return;
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    data.error || data.detail || 'شروع پرداخت ناموفق بود.'
+                );
+            }
+
+            if (!data.payment_url ||
+                !/^https:\/\//i.test(data.payment_url)) {
+                throw new Error('آدرس درگاه پرداخت معتبر نیست.');
+            }
+
+            window.location.assign(data.payment_url);
+
+        } catch (error) {
+            alert(error.message || 'خطا در اتصال به درگاه پرداخت.');
+            button.disabled = false;
+            button.textContent = originalText;
+        }
     }
 
     async function loadOrders() {

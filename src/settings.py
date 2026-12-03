@@ -214,7 +214,23 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 # ZarinPal Payment Gateway
 ZARINPAL_SANDBOX = config('ZARINPAL_SANDBOX', default=True, cast=bool)
 ZARINPAL_MERCHANT_ID = config('ZARINPAL_MERCHANT_ID', default='')
-ZARINPAL_CALLBACK_URL = config('ZARINPAL_CALLBACK_URL', default='http://127.0.0.1:8000/orders_api/payment/zarinpal/callback/')
+
+SITE_URL = config('SITE_URL', default='http://127.0.0.1:8000').rstrip('/')
+ZARINPAL_CALLBACK_URL = config(
+    'ZARINPAL_CALLBACK_URL',
+    default=f'{SITE_URL}/orders_api/payment/zarinpal/callback/',
+)
+
+# Production payment configuration must use a public HTTPS callback.
+if not DEBUG and not ZARINPAL_SANDBOX:
+    if not SITE_URL.startswith('https://'):
+        raise ValueError('Production SITE_URL must use HTTPS.')
+    if not ZARINPAL_CALLBACK_URL.startswith('https://'):
+        raise ValueError('Production ZarinPal callback must use HTTPS.')
+    if 'localhost' in ZARINPAL_CALLBACK_URL or '127.0.0.1' in ZARINPAL_CALLBACK_URL:
+        raise ValueError('Production callback cannot point to localhost.')
+    if not ZARINPAL_MERCHANT_ID:
+        raise ValueError('Production ZarinPal Merchant ID is required.')
 
 
 # in terminal:
