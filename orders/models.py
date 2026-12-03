@@ -79,6 +79,16 @@ class Order(TimeMixin):
     snapping_city = models.CharField(max_length=255, null=True, blank=True)
     snapping_street = models.CharField(max_length=255, null=True, blank=True)
     snapping_zip_code = models.CharField(max_length=255, null=True, blank=True)
+    snapping_latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+        verbose_name=_("عرض جغرافیایی مقصد"),
+    )
+    snapping_longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+        verbose_name=_("طول جغرافیایی مقصد"),
+    )
     idempotency_key = models.CharField(max_length=64, null=True, blank=True)
     idempotency_request_hash = models.CharField(max_length=64, null=True, blank=True)
     stock_released_at = models.DateTimeField(null=True, blank=True, verbose_name=_("زمان آزادسازی موجودی"))

@@ -1,4 +1,5 @@
 from django.utils.translation import gettext_lazy as _
+from django.utils.html import format_html
 from core.admin import *
 from .forms import DiscountCodeAdminForm
 from .models import *
@@ -26,11 +27,36 @@ class CartAdmin(OperatorOnlyAdmin):
 
 @admin.register(Order)
 class OrderAdmin(OperatorOnlyAdmin):
-    readonly_fields = ('status_buy',)
-    list_display = ('user', 'status_buy', 'status_payment', 'created_at')
+    readonly_fields = (
+        'status_buy',
+        'snapping_latitude',
+        'snapping_longitude',
+        'destination_map_link',
+    )
+    list_display = (
+        'user', 'status_buy', 'status_payment',
+        'destination_map_link', 'created_at',
+    )
     list_filter = ('created_at',)
     search_fields = ('user.username', 'receipt.created_at', 'status_buy', 'status_payment', 'created_at')
     ordering = ('-created_at',)
+
+    @admin.display(description='موقعیت مقصد روی نقشه')
+    def destination_map_link(self, obj):
+        lat = obj.snapping_latitude
+        lon = obj.snapping_longitude
+        if lat is None or lon is None:
+            return 'موقعیت ثبت نشده است'
+
+        url = (
+            f'https://www.openstreetmap.org/'
+            f'?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}'
+        )
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener noreferrer">'
+            'نمایش مقصد روی نقشه</a>',
+            url,
+        )
 
 
 @admin.register(OrderItem)

@@ -329,6 +329,8 @@ class CheckoutView(APIView):
                 'city': str(raw_new_address.get('city', '')).strip(),
                 'street': str(raw_new_address.get('street', '')).strip(),
                 'zip_code': str(raw_new_address.get('zip_code', '')).strip(),
+                'latitude': raw_new_address.get('latitude'),
+                'longitude': raw_new_address.get('longitude'),
             }
         else:
             address_fingerprint = None
@@ -434,7 +436,9 @@ class CheckoutView(APIView):
                     snapping_province=address.province,
                     snapping_city=address.city,
                     snapping_street=address.street,
-                    snapping_zip_code=address.zip_code
+                    snapping_zip_code=address.zip_code,
+                    snapping_latitude=address.latitude,
+                    snapping_longitude=address.longitude,
                 )
 
                 for product_id in product_ids:

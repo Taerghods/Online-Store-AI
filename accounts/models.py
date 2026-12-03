@@ -1,6 +1,7 @@
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils.translation import gettext_lazy as _
 from core.models import TimeMixin
 
@@ -104,6 +105,16 @@ class Address(TimeMixin):
     street = models.CharField(max_length=255, verbose_name=_("خیابان"))
     zip_code = models.CharField(max_length=10, verbose_name=_("کدپستی"))
     is_default = models.BooleanField(default=False)
+    latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+        verbose_name=_("عرض جغرافیایی"),
+    )
+    longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+        verbose_name=_("طول جغرافیایی"),
+    )
 
     def __str__(self):
         return f"{self.user.username} - {self.city}"

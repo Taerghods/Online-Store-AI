@@ -1,5 +1,9 @@
 {% load i18n %}
 {% include 'link & script.html' %}
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+
 {% block header %}{% include 'header.html' %}{% endblock %}
 {% block main %}
 <style>
@@ -87,6 +91,13 @@
                             <div>
                                 <label class="block text-sm font-medium text-gray-700">کد پستی</label>
                                 <input type="text" id="new-zip-code" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">موقعیت تحویل روی نقشه</label>
+                                <p class="text-xs text-gray-500 mb-2">روی نقشه محل تحویل را انتخاب کنید یا نشانگر را جابه‌جا کنید.</p>
+                                <div id="checkout-delivery-map" style="height: 320px; width: 100%; z-index: 1;" class="rounded-md border"></div>
+                                <input type="hidden" id="new-latitude">
+                                <input type="hidden" id="new-longitude">
                             </div>
                         </div>
                         <div>
@@ -1058,10 +1069,97 @@
         });
     }
 
+
+        // Leaflet delivery-location picker
+        let deliveryMap = null;
+        let deliveryMarker = null;
+        let leafletPromise = null;
+
+        function loadLeaflet() {
+            if (window.L) return Promise.resolve();
+            if (leafletPromise) return leafletPromise;
+
+            leafletPromise = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+                script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
+                script.crossOrigin = '';
+                script.onload = resolve;
+                script.onerror = () => reject(new Error('بارگذاری نقشه ناموفق بود.'));
+                document.head.appendChild(script);
+            });
+            return leafletPromise;
+        }
+
+        async function initializeDeliveryMap(containerId, latitudeId, longitudeId) {
+            await loadLeaflet();
+
+            const container = document.getElementById(containerId);
+            const latInput = document.getElementById(latitudeId);
+            const lonInput = document.getElementById(longitudeId);
+            const lat = Number.parseFloat(latInput.value);
+            const lon = Number.parseFloat(lonInput.value);
+            const hasLocation = Number.isFinite(lat) && Number.isFinite(lon);
+            const initialCenter = hasLocation ? [lat, lon] : [32.4279, 53.6880];
+
+            if (deliveryMap) {
+                deliveryMap.remove();
+                deliveryMap = null;
+                deliveryMarker = null;
+            }
+
+            deliveryMap = L.map(container).setView(initialCenter, hasLocation ? 16 : 5);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(deliveryMap);
+
+            function setLocation(position) {
+                const latitude = position.lat;
+                const longitude = position.lng;
+
+                latInput.value = latitude.toFixed(6);
+                lonInput.value = longitude.toFixed(6);
+
+                if (deliveryMarker) {
+                    deliveryMarker.setLatLng(position);
+                } else {
+                    deliveryMarker = L.marker(position, {draggable: true}).addTo(deliveryMap);
+                    deliveryMarker.on('dragend', () => {
+                        setLocation(deliveryMarker.getLatLng());
+                    });
+                }
+            }
+
+            if (hasLocation) {
+                setLocation({lat, lng: lon});
+            }
+
+            deliveryMap.on('click', event => setLocation(event.latlng));
+            setTimeout(() => deliveryMap.invalidateSize(), 150);
+        }
+
+        function clearDeliveryLocation(latitudeId, longitudeId) {
+            document.getElementById(latitudeId).value = '';
+            document.getElementById(longitudeId).value = '';
+            if (deliveryMap) {
+                deliveryMap.remove();
+                deliveryMap = null;
+                deliveryMarker = null;
+            }
+        }
+
     // تابع برای مدیریت فرم آدرس جدید
     document.getElementById('add-new-address').addEventListener('click', () => {
         const newAddressForm = document.getElementById('new-address-form');
         newAddressForm.classList.toggle('hidden');
+
+        if (!newAddressForm.classList.contains('hidden')) {
+            initializeDeliveryMap('checkout-delivery-map', 'new-latitude', 'new-longitude')
+                .catch(error => showError(error.message));
+        } else {
+            clearDeliveryLocation('new-latitude', 'new-longitude');
+        }
     });
 
     // Prevent duplicate checkout submissions while the request is in flight.
@@ -1127,8 +1225,15 @@
                     province: newProvince,
                     city: newCity,
                     street: newStreet,
-                    zip_code: newZipCode
+                    zip_code: newZipCode,
+                    latitude: Number(document.getElementById('new-latitude').value),
+                    longitude: Number(document.getElementById('new-longitude').value)
                 };
+
+                if (!document.getElementById('new-latitude').value ||
+                    !document.getElementById('new-longitude').value) {
+                    throw new Error('لطفاً موقعیت تحویل را روی نقشه انتخاب کنید.');
+                }
             } else {
                 showError('لطفاً یک آدرس انتخاب کنید یا آدرس جدید وارد کنید');
                 return;

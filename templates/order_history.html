@@ -40,6 +40,72 @@
         ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700';
     const buyLabel = (status) => ({ pending: 'در انتظار پردازش', shipped: 'ارسال‌شده', delivered: 'تحویل‌شده' }[status] || status || '—');
 
+    let leafletPromise = null;
+
+    function loadLeaflet() {
+        if (window.L) return Promise.resolve();
+        if (leafletPromise) return leafletPromise;
+
+        if (!document.querySelector('link[data-leaflet-css]')) {
+            const css = document.createElement('link');
+            css.rel = 'stylesheet';
+            css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+            css.dataset.leafletCss = 'true';
+            document.head.appendChild(css);
+        }
+
+        leafletPromise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Leaflet load failed'));
+            document.head.appendChild(script);
+        });
+
+        return leafletPromise;
+    }
+
+    async function initializeOrderMaps() {
+        const mapElements = list.querySelectorAll('.order-delivery-map');
+
+        if (!mapElements.length) return;
+
+        try {
+            await loadLeaflet();
+
+            mapElements.forEach((element) => {
+                if (element.dataset.initialized === 'true') return;
+
+                const lat = Number(element.dataset.lat);
+                const lon = Number(element.dataset.lon);
+
+                if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+                if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return;
+
+                const map = L.map(element, {
+                    scrollWheelZoom: false
+                }).setView([lat, lon], 16);
+
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '&copy; OpenStreetMap contributors'
+                }).addTo(map);
+
+                L.marker([lat, lon]).addTo(map)
+                    .bindPopup('مقصد تحویل سفارش');
+
+                element.dataset.initialized = 'true';
+
+                setTimeout(() => map.invalidateSize(), 100);
+            });
+        } catch (error) {
+            mapElements.forEach((element) => {
+                element.innerHTML =
+                    '<p class="p-3 text-sm text-red-600">بارگذاری نقشه انجام نشد. اتصال اینترنت را بررسی کنید.</p>';
+            });
+        }
+    }
+
     function renderOrders(orders) {
         if (!orders.length) {
             emptyBox.classList.remove('hidden');
@@ -57,6 +123,25 @@
             `).join('');
             const fullAddress = [address.province, address.city, address.street, address.zip_code]
                 .filter(Boolean).map(escapeHtml).join('، ');
+
+            const hasCoordinates =
+                address.latitude !== null && address.latitude !== undefined &&
+                address.longitude !== null && address.longitude !== undefined &&
+                String(address.latitude).trim() !== '' &&
+                String(address.longitude).trim() !== '' &&
+                Number.isFinite(Number(address.latitude)) &&
+                Number.isFinite(Number(address.longitude)) &&
+                Number(address.latitude) >= -90 && Number(address.latitude) <= 90 &&
+                Number(address.longitude) >= -180 && Number(address.longitude) <= 180;
+
+            const mapMarkup = hasCoordinates
+                ? `<div id="order-map-${escapeHtml(order.id)}"
+                       class="order-delivery-map mt-3 w-full rounded-lg border border-gray-200"
+                       data-lat="${Number(address.latitude)}"
+                       data-lon="${Number(address.longitude)}"
+                       style="height:260px;z-index:1"></div>`
+                : '<p class="mt-2 text-xs text-gray-400">برای این سفارش موقعیت روی نقشه ثبت نشده است.</p>';
+
             const paid = isPaid(order.status_payment);
             const finalPrice = receipt.final_price ?? receipt.total_price ?? 0;
 
@@ -79,6 +164,7 @@
                         <div class="text-sm text-gray-500">
                             <p class="font-semibold text-gray-700">آدرس تحویل</p>
                             <p class="mt-1">${fullAddress || 'آدرس ثبت نشده'}</p>
+                            ${mapMarkup}
                             ${receipt.discount_code ? `<p class="mt-1">کد تخفیف: ${escapeHtml(receipt.discount_code)}</p>` : ''}
                         </div>
                         <div class="text-left">
@@ -92,6 +178,8 @@
                 </article>
             `;
         }).join('');
+
+        initializeOrderMaps();
 
         list.querySelectorAll('.payment-button').forEach((button) => {
             button.addEventListener('click', () => startPayment(button));

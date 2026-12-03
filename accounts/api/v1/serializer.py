@@ -219,7 +219,7 @@ class AddressSerializer(serializers.ModelSerializer):
     class Meta:
         model = Address
         # fields = '__all__'
-        fields = ['id', 'user', 'username', 'province', 'city', 'street', 'zip_code']
+        fields = ['id', 'user', 'username', 'province', 'city', 'street', 'zip_code', 'latitude', 'longitude']
         extra_kwargs = {
             'user': {'read_only': True}
         }
@@ -230,6 +230,17 @@ class AddressSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
     def validate(self, data):
+        latitude = data.get(
+            'latitude', getattr(self.instance, 'latitude', None)
+        )
+        longitude = data.get(
+            'longitude', getattr(self.instance, 'longitude', None)
+        )
+        if (latitude is None) != (longitude is None):
+            raise serializers.ValidationError(
+                "برای ثبت موقعیت، عرض و طول جغرافیایی باید همزمان ارسال شوند."
+            )
+
         user = self.context.get('request').user  # گرفتن کاربر از request
 
         # اگر ID آدرس وجود نداشت (آدرس جدید است)، چک می‌کنیم

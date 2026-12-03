@@ -179,6 +179,8 @@ class OrderSerializer(serializers.ModelSerializer):
             'city': obj.snapping_city,
             'street': obj.snapping_street,
             'zip_code': obj.snapping_zip_code,
+            'latitude': obj.snapping_latitude,
+            'longitude': obj.snapping_longitude,
         }
 
     def validate(self, data):
@@ -303,6 +305,8 @@ class OrderHistorySerializer(serializers.ModelSerializer):
             'city': obj.snapping_city,
             'street': obj.snapping_street,
             'zip_code': obj.snapping_zip_code,
+            'latitude': obj.snapping_latitude,
+            'longitude': obj.snapping_longitude,
         }
 
 
