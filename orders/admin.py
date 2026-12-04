@@ -94,8 +94,8 @@ class OrderAdmin(OperatorOnlyAdmin):
 
 @admin.register(OrderItem)
 class OrderItemAdmin(OperatorOnlyAdmin):
-    list_display = ('order', 'product', 'quantity', 'discounted_price', 'created_at')
-    search_fields = ('order.user.username', 'product.name', 'quantity', 'discounted_price',)
+    list_display = ('order', 'product', 'quantity', 'unit_price', 'discounted_price', 'created_at')
+    search_fields = ('order.user.username', 'product.name', 'quantity', 'unit_price', 'discounted_price',)
 
 
 @admin.register(Payment)

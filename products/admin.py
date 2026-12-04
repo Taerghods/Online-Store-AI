@@ -56,6 +56,7 @@ class ImageInline(admin.TabularInline):
 
 @admin.register(Product)
 class ProductAdmin(ManagerOnlyAdmin):
+    readonly_fields = ("stock_remaining",)
     list_display = ('name', 'brand', 'stock', 'stock_remaining', 'price', 'category',
                    'get_discount', 'created_at', 'updated_at', 'is_deleted')
     search_fields = ('name', 'brand', 'category__name')

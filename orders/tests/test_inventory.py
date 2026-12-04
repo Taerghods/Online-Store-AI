@@ -71,3 +71,15 @@ class OrderItemInventoryTests(TestCase):
         self.product.save()
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock_remaining, 0)
+
+    def test_deleting_order_releases_reserved_stock_before_cascade(self):
+        OrderItem.objects.create(
+            order=self.order, product=self.product, quantity=2
+        )
+
+        order_id = self.order.pk
+        self.order.delete()
+
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_remaining, 5)
+        self.assertFalse(Order.objects.filter(pk=order_id).exists())

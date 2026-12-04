@@ -17,11 +17,20 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command: >
+      sh -c 'if [ -n "$$REDIS_PASSWORD" ]; then
+        exec redis-server --appendonly yes --appendfsync everysec --requirepass "$$REDIS_PASSWORD";
+      else
+        exec redis-server --appendonly yes --appendfsync everysec;
+      fi'
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        - CMD-SHELL
+        - 'if [ -n "$$REDIS_PASSWORD" ]; then redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG; else redis-cli ping | grep -q PONG; fi'
       interval: 5s
       timeout: 3s
       retries: 10
@@ -39,13 +48,31 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
     ports:
-      - "8000:8000"
+      - "${DJANGO_BIND_IP:-127.0.0.1}:8000:8000"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: python manage.py runserver 0.0.0.0:8000
+    init: true
+    volumes:
+      - media_data:/app/media
+    command: >
+      sh -c "python manage.py collectstatic --noinput &&
+      exec gunicorn src.wsgi:application --bind 0.0.0.0:8000
+      --workers 3 --timeout 60 --graceful-timeout 30 --keep-alive 5
+      --max-requests 1000 --max-requests-jitter 100
+      --access-logfile - --error-logfile -"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   celery:
     build:
@@ -65,7 +92,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A src.my_celery:app worker --loglevel=INFO
+    init: true
+    stop_grace_period: 30s
+    command: celery -A src.my_celery:app worker --loglevel=INFO --concurrency=2
 
   celery-beat:
     build:
@@ -87,9 +116,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    init: true
+    stop_grace_period: 30s
     command: celery -A src.my_celery:app beat --loglevel=INFO --schedule=/var/run/celery/celerybeat-schedule
 
 volumes:
   postgres_data:
   redis_data:
   celerybeat_data:
+  media_data:

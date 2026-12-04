@@ -11,16 +11,19 @@ from rest_framework.exceptions import ValidationError
 from decimal import Decimal
 import json
 import hashlib
+import logging
 from django.db import transaction, IntegrityError
-from django.db.models import F, Sum
+from django.db.models import Sum
 from accounts.models import Address
 from django.conf import settings
 from django.shortcuts import redirect
-from orders.models import Order, OrderItem, Receipt, Payment, OrderStatusHistory, Shipment, ReturnRequest, ReturnRequestItem, Refund
+from orders.models import Cart, Order, OrderItem, Receipt, Payment, OrderStatusHistory, Shipment, ReturnRequest, ReturnRequestItem, Refund
 from orders.services.zarinpal import (ZarinPalError, request_payment, verify_payment, start_pay_url)
 from orders.tasks import enqueue_order_notifications
 
 
+
+logger = logging.getLogger(__name__)
 
 COOKIE_MAX_AGE = 30 * 24 * 60 * 60  # 30 روز
 
@@ -40,27 +43,41 @@ class CartView(APIView):
         product_id = serializer.validated_data['product_id']
 
         if user:
-            cart_item = Cart.objects.filter(user=user, product=product).first()
+            try:
+                with transaction.atomic():
+                    # Serialize concurrent changes to the same user's product
+                    # cart entry by locking the product row first.
+                    product = Product.objects.select_for_update().get(pk=product_id)
+                    cart_item = (
+                        Cart.objects.select_for_update()
+                        .filter(user=user, product=product)
+                        .first()
+                    )
 
-            if cart_item:
-                new_quantity = cart_item.quantity + quantity
+                    if cart_item:
+                        new_quantity = cart_item.quantity + quantity
+                        if new_quantity <= 0:
+                            cart_item.delete()
+                        else:
+                            cart_item.quantity = new_quantity
+                            cart_item.save()
+                    elif quantity > 0:
+                        Cart.objects.create(
+                            user=user, product=product, quantity=quantity
+                        )
+            except ValidationError as exc:
+                return Response(
+                    {'error': str(exc)},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-                if new_quantity <= 0:
-                    cart_item.delete()
-                else:
-                    cart_item.quantity = new_quantity
-                    try:
-                        cart_item.save()
-                    except ValidationError as e:
-                        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-            elif quantity > 0:
-                try:
-                    Cart.objects.create(user=user, product=product, quantity=quantity)
-                except ValidationError as e:
-                    return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-
-            cart_items = Cart.objects.filter(user=user).select_related('product')
-            current_item = cart_items.filter(product=product).first()
+            cart_items = list(
+                Cart.objects.filter(user=user).select_related('product')
+            )
+            current_item = next(
+                (item for item in cart_items if item.product_id == product_id),
+                None,
+            )
 
             return Response({
                 'item': {
@@ -69,7 +86,7 @@ class CartView(APIView):
                     'product': {'name': product.name, 'price': product.price}
                 },
                 'total': sum(item.total_price for item in cart_items),
-                'items_count': cart_items.count()
+                'items_count': len(cart_items)
             })
         else:
             cart_cookie = request.COOKIES.get('cart', '[]')
@@ -478,7 +495,7 @@ class CheckoutView(APIView):
                     discount_code=discount_code
                 )
 
-                Cart.objects.filter(user=user).delete()
+                Cart.objects.filter(user=user, product_id__in=product_ids).delete()
 
                 transaction.on_commit(
                     lambda order_id=order.pk: enqueue_order_notifications(
@@ -575,12 +592,6 @@ class OrderCancelView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
 
-            if order.status_buy == "cancelled":
-                return Response(
-                    {"error": "سفارش لغوشده قابل پرداخت نیست."},
-                    status=status.HTTP_409_CONFLICT,
-                )
-
             if order.status_payment == "Paid":
                 return Response(
                     {"error": "سفارش پرداخت‌شده قابل لغو نیست."},
@@ -607,36 +618,8 @@ class OrderCancelView(APIView):
                 )
 
             if order.stock_released_at is None:
-                items = list(
-                    OrderItem.objects.filter(order=order)
-                    .order_by("product_id", "id")
-                    .values("product_id", "quantity")
-                )
-
-                quantities = {}
-                for item in items:
-                    product_id = item["product_id"]
-                    quantities[product_id] = (
-                        quantities.get(product_id, 0) + item["quantity"]
-                    )
-
-                product_ids = sorted(quantities)
-                if product_ids:
-                    locked_products = list(
-                        Product.objects.select_for_update()
-                        .filter(pk__in=product_ids)
-                        .order_by("pk")
-                        .values_list("pk", flat=True)
-                    )
-                    existing_ids = set(locked_products)
-
-                    for product_id in product_ids:
-                        if product_id in existing_ids:
-                            Product.objects.filter(pk=product_id).update(
-                                stock_remaining=F("stock_remaining") + quantities[product_id]
-                            )
-
-                order.stock_released_at = timezone.now()
+                from orders.services.inventory import release_order_reservation
+                release_order_reservation(order)
 
             previous_status = order.status_buy
             order.status_buy = "cancelled"
@@ -681,6 +664,12 @@ class ZarinPalPaymentStartView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
+            if order.status_buy == "cancelled":
+                return Response(
+                    {"error": "برای سفارش لغوشده امکان شروع پرداخت وجود ندارد."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
             if order.status_payment == "Paid":
                 return Response(
                     {"error": "این سفارش قبلاً پرداخت شده است."},
@@ -720,6 +709,24 @@ class ZarinPalPaymentStartView(APIView):
                     {"error": "پرداخت این سفارش در حال تأیید است."},
                     status=status.HTTP_409_CONFLICT,
                 )
+
+            # A worker/process crash between creating the local Payment row
+            # and persisting the gateway authority must not block checkout
+            # forever. Gateway requests have a bounded 25s timeout; five
+            # minutes is a conservative stale-initialization threshold.
+            stale_initializations = Payment.objects.filter(
+                order=order,
+                status=Payment.STATUS_PENDING,
+                authority__isnull=True,
+                created_at__lt=timezone.now() - timedelta(minutes=5),
+            )
+            stale_initializations.update(
+                status=Payment.STATUS_FAILED,
+                gateway_message=(
+                    "Payment initialization timed out before authority was saved; "
+                    "a new payment attempt is permitted."
+                ),
+            )
 
             if Payment.objects.filter(
                 order=order,
@@ -764,6 +771,18 @@ class ZarinPalPaymentStartView(APIView):
             payment.save(update_fields=["status", "gateway_message"])
             return Response(
                 {"error": str(exc)},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        except Exception:
+            logger.exception(
+                "Unexpected payment initialization failure: payment=%s order=%s",
+                payment.pk, order.pk,
+            )
+            payment.status = Payment.STATUS_FAILED
+            payment.gateway_message = "Unexpected payment gateway initialization failure."
+            payment.save(update_fields=["status", "gateway_message"])
+            return Response(
+                {"error": "خطا در ایجاد درخواست پرداخت؛ دوباره تلاش کنید."},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
@@ -1658,22 +1677,15 @@ class ReturnRequestReceiveView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
 
-            # Lock products in a stable order and restock only accepted quantities.
-            products = list(
-                Product.objects.select_for_update()
-                .filter(pk__in=product_quantities)
-                .order_by("pk")
-            )
-            if len(products) != len(product_quantities):
+            # Centralized inventory operation; this transaction also contains
+            # the return-item and refund state changes below.
+            from orders.services.inventory import restock_products
+            try:
+                restock_products(product_quantities)
+            except ValidationError as exc:
                 return Response(
-                    {"detail": "یکی از محصولات سفارش پیدا نشد."},
+                    {"detail": str(exc.detail)},
                     status=status.HTTP_409_CONFLICT,
-                )
-
-            for product in products:
-                Product.objects.filter(pk=product.pk).update(
-                    stock_remaining=F("stock_remaining")
-                    + product_quantities[product.pk]
                 )
 
             for item in items:

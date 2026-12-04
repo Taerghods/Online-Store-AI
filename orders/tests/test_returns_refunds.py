@@ -61,14 +61,17 @@ class ReturnRefundAPITests(TestCase):
 
         self.order = Order.objects.create(
             user=self.customer,
-            status_buy="delivered",
-            status_payment="Paid",
+            status_buy="pending",
+            status_payment="Not_Paid",
         )
         self.order_item = OrderItem.objects.create(
             order=self.order,
             product=self.product,
             quantity=2,
         )
+        self.order.status_buy = "delivered"
+        self.order.status_payment = "Paid"
+        self.order.save(update_fields=["status_buy", "status_payment"])
         self.receipt = Receipt.objects.create(order=self.order)
         self.payment = Payment.objects.create(
             order=self.order,

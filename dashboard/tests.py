@@ -159,24 +159,30 @@ class SalesDashboardCalculationTests(TestCase):
             category=self.category,
         )
 
-        self.first_order = self.create_order("delivered")
+        self.first_order = self.create_order("pending")
         self.first_item = OrderItem.objects.create(
             order=self.first_order,
             product=self.product,
             quantity=2,
         )
+        self.first_order.status_buy = "delivered"
+        self.first_order.status_payment = "Paid"
+        self.first_order.save(update_fields=["status_buy", "status_payment"])
         self.first_payment = self.create_payment(
             self.first_order,
             10000,
             Payment.STATUS_PAID,
         )
 
-        self.second_order = self.create_order("delivered")
+        self.second_order = self.create_order("pending")
         OrderItem.objects.create(
             order=self.second_order,
             product=self.product,
             quantity=1,
         )
+        self.second_order.status_buy = "delivered"
+        self.second_order.status_payment = "Paid"
+        self.second_order.save(update_fields=["status_buy", "status_payment"])
         self.second_payment = self.create_payment(
             self.second_order,
             5000,
@@ -215,7 +221,7 @@ class SalesDashboardCalculationTests(TestCase):
         return Order.objects.create(
             user=self.customer,
             status_buy=status,
-            status_payment="Paid",
+            status_payment="Not_Paid" if status == "pending" else "Paid",
         )
 
     def create_payment(self, order, amount, status):

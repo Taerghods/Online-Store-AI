@@ -23,11 +23,13 @@ RUN python -m pip install \
 
 COPY . .
 
-RUN groupadd --gid 10001 celery \
-    && useradd --uid 10001 --gid celery --no-create-home celery \
-    && mkdir -p /var/run/celery \
-    && chown -R celery:celery /app /var/run/celery
+RUN groupadd --gid 10001 appuser \
+    && useradd --uid 10001 --gid appuser --no-create-home --shell /usr/sbin/nologin appuser \
+    && mkdir -p /var/run/celery /app/media /app/static \
+    && chown -R appuser:appuser /app /var/run/celery
+
+USER appuser
 
 EXPOSE 8000
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "60", "src.wsgi:application"]
+CMD ["gunicorn", "src.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "60", "--access-logfile", "-", "--error-logfile", "-"]

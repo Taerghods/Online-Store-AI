@@ -2,7 +2,7 @@ from django.utils.translation import gettext_lazy as _    # , verbose_name=_("na
 from datetime import timedelta
 from django.utils.timezone import now
 from django.core.validators import MinValueValidator, MaxValueValidator
-from django.db import models
+from django.db import models, transaction
 from core.models import TimeMixin
 
 
@@ -88,7 +88,17 @@ class Discount(TimeMixin):
     def save(self, *args, **kwargs):
         if not self.expires_at:
             self.expires_at = now() + timedelta(days=30)
-        super().save(*args, **kwargs)
+
+        # Checkout locks Product before reading its effective price. Locking
+        # the same row here serializes discount changes with price snapshots.
+        with transaction.atomic():
+            Product.objects.select_for_update().get(pk=self.product_id)
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        with transaction.atomic():
+            Product.objects.select_for_update().get(pk=self.product_id)
+            return super().delete(*args, **kwargs)
 
 
     def is_valid(self):

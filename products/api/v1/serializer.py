@@ -16,6 +16,7 @@ class ProductSerializer(serializers.ModelSerializer):
     rating = serializers.IntegerField(source='comment_set.rating', read_only=True)
     product_comments = serializers.SerializerMethodField()
     category_name = serializers.CharField(source='category.name', read_only=True)
+    stock_remaining = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Product

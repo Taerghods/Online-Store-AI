@@ -82,12 +82,20 @@ class Cart(TimeMixin):
         indexes = [models.Index(fields=['user', 'product']),]
 
     def clean(self):
-        if self.quantity > self.product.stock_remaining:
-            raise ValidationError(_("موجودی محصول کافی نیست. موجودی: %(stock)s") % {'stock': self.product.stock_remaining})
+        if self.quantity < 1:
+            raise ValidationError(_("تعداد باید حداقل یک باشد."))
 
     def save(self, *args, **kwargs):
-        self.clean()
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            product = Product.objects.select_for_update().get(pk=self.product_id)
+            if self.quantity > product.stock_remaining:
+                raise ValidationError(
+                    _("موجودی محصول کافی نیست. موجودی: %(stock)s")
+                    % {"stock": product.stock_remaining}
+                )
+            self.product = product
+            self.clean()
+            super().save(*args, **kwargs)
 
     @property
     def total_price(self):
@@ -134,11 +142,58 @@ class Order(TimeMixin):
         return f"Order {self.id} - {self.user.username}"
 
 
+class OrderItemQuerySet(models.QuerySet):
+    INVENTORY_FIELDS = {
+        "order", "order_id", "product", "product_id", "quantity",
+        "unit_price", "discounted_price",
+    }
+
+    def update(self, **kwargs):
+        if self.INVENTORY_FIELDS.intersection(kwargs):
+            raise ValidationError(
+                "تغییر مستقیم اقلام سفارش مجاز نیست؛ از save یا سرویس استفاده کنید."
+            )
+        return super().update(**kwargs)
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError(
+            "ایجاد گروهی اقلام سفارش مجاز نیست؛ هر قلم باید موجودی را رزرو کند."
+        )
+
+    def delete(self):
+        # QuerySet.delete() bypasses model.delete(); route explicit bulk deletes
+        # through the same inventory-safe operation as single-row deletes.
+        deleted_count = 0
+        deleted_by_model = {}
+        with transaction.atomic():
+            items = list(
+                self.select_related("order", "product")
+                .order_by("order_id", "product_id", "pk")
+            )
+            for item in items:
+                count, details = item.delete()
+                deleted_count += count
+                for model_label, model_count in details.items():
+                    deleted_by_model[model_label] = (
+                        deleted_by_model.get(model_label, 0) + model_count
+                    )
+        return deleted_count, deleted_by_model
+
+
 class OrderItem(TimeMixin):
     order = models.ForeignKey('Order', on_delete=models.CASCADE, verbose_name=_("سفارش"))
     product = models.ForeignKey('products.Product', on_delete=models.CASCADE, verbose_name=_("محصول"))
     quantity = models.PositiveIntegerField(default=1, verbose_name=_("تعداد"))
-    discounted_price = models.PositiveIntegerField(default=0, verbose_name=_("قیمت پس از تخفیف"))
+    unit_price = models.PositiveBigIntegerField(
+        default=0,
+        verbose_name=_("قیمت واحد ثبت‌شده در زمان سفارش"),
+    )
+    discounted_price = models.PositiveBigIntegerField(
+        default=0,
+        verbose_name=_("مبلغ کل قلم پس از تخفیف"),
+    )
+
+    objects = OrderItemQuerySet.as_manager()
 
     class Meta:
         unique_together = ('order', 'product')
@@ -154,44 +209,97 @@ class OrderItem(TimeMixin):
         rejected: moving an item between products must be an explicit
         inventory operation.
         """
+        if self.quantity <= 0:
+            raise ValidationError("تعداد قلم سفارش باید مثبت باشد.")
+
         with transaction.atomic():
             old = None
+            update_fields = kwargs.get("update_fields")
+            quantity_is_being_saved = (
+                update_fields is None or "quantity" in update_fields
+            )
             if self.pk:
                 old = OrderItem.objects.select_for_update().get(pk=self.pk)
                 if old.product_id != self.product_id:
                     raise ValidationError(
                         "Changing the product of an existing order item is not supported."
                     )
+                if not quantity_is_being_saved:
+                    self.quantity = old.quantity
+
+            order = Order.objects.select_for_update().get(pk=self.order_id)
+            if Receipt.objects.filter(order_id=order.pk).exists():
+                raise ValidationError(
+                    "اقلام سفارش پس از صدور رسید قابل تغییر یا حذف نیستند."
+                )
+            if order.stock_released_at is not None:
+                raise ValidationError(
+                    "اقلام سفارش پس از آزادسازی موجودی قابل تغییر نیستند."
+                )
+            if order.status_buy != "pending" or order.status_payment == "Paid":
+                raise ValidationError(
+                    "اقلام فقط در سفارشِ در انتظار و پیش از پرداخت قابل تغییر هستند."
+                )
+
+            if self.pk:
                 delta_quantity = self.quantity - old.quantity
             else:
                 delta_quantity = self.quantity
 
-            product = Product.objects.select_for_update().get(pk=self.product_id)
+            from orders.services.inventory import adjust_reserved_stock
 
-            if delta_quantity > 0:
-                updated = Product.objects.filter(
-                    pk=product.pk,
-                    stock_remaining__gte=delta_quantity,
-                ).update(stock_remaining=F("stock_remaining") - delta_quantity)
-                if updated != 1:
-                    raise ValidationError(
-                        f"The stock of product {product.name} is insufficient."
-                    )
-            elif delta_quantity < 0:
-                Product.objects.filter(pk=product.pk).update(
-                    stock_remaining=F("stock_remaining") + (-delta_quantity)
-                )
+            product = adjust_reserved_stock(
+                product_id=self.product_id,
+                delta_quantity=delta_quantity,
+            )
+            self.product = product
 
-            self.discounted_price = self.calculate_discounted_price()
+            if old is None:
+                # Persist the unit price at checkout. Future product price or
+                # discount changes must not rewrite this order's history.
+                self.unit_price = product.get_discounted_price()
+            else:
+                # Never reconstruct a historical unit price by integer
+                # division: that can silently lose fractional remainder.
+                self.unit_price = old.unit_price
+                if self.unit_price == 0 and old.discounted_price > 0:
+                    if self.quantity != old.quantity:
+                        raise ValidationError(
+                            "قیمت واحد تاریخی این قلم ثبت نشده است؛ تغییر تعداد برای جلوگیری از خطای قیمت مجاز نیست."
+                        )
+                    self.discounted_price = old.discounted_price
+                else:
+                    self.discounted_price = self.unit_price * self.quantity
+
+            if old is None:
+                self.discounted_price = self.unit_price * self.quantity
+
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {
+                    "unit_price", "discounted_price"
+                }
+
             super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
         with transaction.atomic():
             item = OrderItem.objects.select_for_update().get(pk=self.pk)
-            Product.objects.select_for_update().get(pk=item.product_id)
-            Product.objects.filter(pk=item.product_id).update(
-                stock_remaining=F("stock_remaining") + item.quantity
-            )
+            order = Order.objects.select_for_update().get(pk=item.order_id)
+
+            if Receipt.objects.filter(order_id=order.pk).exists():
+                raise ValidationError(
+                    "اقلام سفارش پس از صدور رسید قابل تغییر یا حذف نیستند."
+                )
+
+            if order.stock_released_at is not None:
+                raise ValidationError(
+                    "اقلام سفارش پس از آزادسازی موجودی قابل حذف نیستند."
+                )
+
+            from orders.services.inventory import release_stock
+
+            release_stock(item.product_id, item.quantity)
             return super().delete(*args, **kwargs)
 
     def __str__(self):
@@ -245,14 +353,14 @@ class Receipt(TimeMixin):
         return max(0, self.total_price - int(discount_amount))
 
     def save(self, *args, **kwargs):
-        self.total_price = self.calculate_total_price()
+        if self._state.adding:
+            self.total_price = self.calculate_total_price()
 
-        # تخفیف فقط در اولین ذخیره محاسبه می‌شود؛
-        # تغییر وضعیت یا انقضای کد نباید فاکتور قبلی را تغییر دهد.
-        if self.discount_amount is None:
-            self.discount_amount = self.calculate_discount_amount()
+            if self.discount_amount is None:
+                self.discount_amount = self.calculate_discount_amount()
 
-        self.final_price = self.calculate_final_price_with_discount()
+            self.final_price = self.calculate_final_price_with_discount()
+
         super().save(*args, **kwargs)
 
 
@@ -312,6 +420,7 @@ class Payment(TimeMixin):
 
     def __str__(self):
         return f"Payment {self.pk} - Order {self.order_id} - {self.status}"
+
 
 class OrderStatusHistory(models.Model):
     order = models.ForeignKey(
