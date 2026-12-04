@@ -38,9 +38,10 @@ INSTALLED_APPS = [
     # my app:
     'accounts',
     'products',
-    'orders.apps.OrdersConfig',
+    'orders',
     'interaction',
     'core',
+    'dashboard',
 
     # django_app:
     'rest_framework',
@@ -51,6 +52,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     # 'django.middleware.locale.LocaleMiddleware',    # for Translate
     'django.middleware.common.CommonMiddleware',
@@ -138,6 +140,15 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = os.path.join(BASE_DIR, 'static')
 
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 
@@ -215,9 +226,35 @@ CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 
 
+# Security settings: development defaults, production enforced via environment.
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = 'Lax'
-CSRF_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+
+SECURE_SSL_REDIRECT = config(
+    "SECURE_SSL_REDIRECT", default=not DEBUG, cast=bool
+)
+SESSION_COOKIE_SECURE = config(
+    "SESSION_COOKIE_SECURE", default=not DEBUG, cast=bool
+)
+CSRF_COOKIE_SECURE = config(
+    "CSRF_COOKIE_SECURE", default=not DEBUG, cast=bool
+)
+SECURE_HSTS_SECONDS = config(
+    "SECURE_HSTS_SECONDS", default=0, cast=int
+)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = config(
+    "SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False, cast=bool
+)
+SECURE_HSTS_PRELOAD = config(
+    "SECURE_HSTS_PRELOAD", default=False, cast=bool
+)
+
+if not DEBUG:
+    if SECURE_HSTS_SECONDS < 0:
+        raise ValueError("SECURE_HSTS_SECONDS cannot be negative.")
+    if not SESSION_COOKIE_SECURE or not CSRF_COOKIE_SECURE:
+        raise ValueError("Production requires secure session and CSRF cookies.")
 
 # ZarinPal Payment Gateway
 ZARINPAL_SANDBOX = config('ZARINPAL_SANDBOX', default=True, cast=bool)
@@ -270,4 +307,5 @@ if not DEBUG and not ZARINPAL_SANDBOX:
 # docker compose restart django
 # docker compose exec django python manage.py showmigrations users
 # docker compose exec django python manage.py runserver
+# docker compose exec -T django python manage.py test -v 2
 # http://127.0.0.1:8001/

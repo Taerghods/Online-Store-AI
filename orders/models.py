@@ -302,6 +302,7 @@ class Payment(TimeMixin):
     gateway_code = models.IntegerField(null=True, blank=True)
     gateway_message = models.CharField(max_length=255, blank=True, default="")
     verification_started_at = models.DateTimeField(null=True, blank=True, verbose_name=_("زمان شروع تأیید پرداخت"))
+    paid_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name=_("زمان پرداخت موفق"))
 
     class Meta:
         ordering = ["-created_at", "-id"]

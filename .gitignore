@@ -390,3 +390,8 @@ pyrightconfig.json
 #**/migrations/*.py
 #!**/migrations/__init__.py
 .env
+
+# Environment files
+.env
+.env.*
+!.env.example

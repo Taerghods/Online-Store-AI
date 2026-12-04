@@ -3,7 +3,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 from rest_framework import status
 
 from accounts.models import CustomUser
-from orders.models import Order, OrderStatusHistory
+from orders.models import Order, OrderStatusHistory, Shipment
 from orders.api.v1.views import OrderStatusUpdateView, OrderCancelView
 
 
@@ -50,6 +50,12 @@ class OrderLifecycleAPITests(TestCase):
         self.order.save(update_fields=["status_payment"])
 
         for new_status in ("processing", "shipped", "delivered"):
+            if new_status == "shipped":
+                Shipment.objects.create(
+                    order=self.order,
+                    carrier="Test Carrier",
+                    tracking_number="TEST-12345",
+                )
             response = self.patch_status(
                 self.operator, new_status, note="lifecycle test"
             )

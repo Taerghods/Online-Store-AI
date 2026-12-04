@@ -714,6 +714,15 @@ class ZarinPalPaymentStartView(APIView):
 
             if Payment.objects.filter(
                 order=order,
+                status=Payment.STATUS_VERIFYING,
+            ).exists():
+                return Response(
+                    {"error": "پرداخت این سفارش در حال تأیید است."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if Payment.objects.filter(
+                order=order,
                 status=Payment.STATUS_PENDING,
                 authority__isnull=True,
             ).exists():
@@ -1008,6 +1017,25 @@ class ZarinPalCallbackView(APIView):
                 pk=locked_payment.order_id
             )
 
+            another_successful_payment = Payment.objects.filter(
+                order_id=locked_payment.order_id,
+                status=Payment.STATUS_PAID,
+            ).exclude(pk=locked_payment.pk).exists()
+
+            if order.status_payment == "Paid" or another_successful_payment:
+                locked_payment.status = Payment.STATUS_FAILED
+                locked_payment.verification_started_at = None
+                locked_payment.gateway_message = (
+                    "Another payment for this order has already succeeded."
+                )
+                locked_payment.save(update_fields=[
+                    "status",
+                    "verification_started_at",
+                    "gateway_message",
+                    "updated_at",
+                ])
+                return self._redirect("failed", order_id)
+
             if order.status_buy == "cancelled":
                 locked_payment.status = Payment.STATUS_FAILED
                 locked_payment.verification_started_at = None
@@ -1043,6 +1071,7 @@ class ZarinPalCallbackView(APIView):
                 return self._redirect("failed", order_id)
 
             locked_payment.status = Payment.STATUS_PAID
+            locked_payment.paid_at = timezone.now()
             locked_payment.gateway_code = code
             locked_payment.ref_id = str(raw_ref_id)
             locked_payment.verification_started_at = None
@@ -1053,6 +1082,7 @@ class ZarinPalCallbackView(APIView):
             locked_payment.save(
                 update_fields=[
                     "status",
+                    "paid_at",
                     "gateway_code",
                     "ref_id",
                     "verification_started_at",

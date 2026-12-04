@@ -6,6 +6,7 @@ from django.conf.urls.i18n import set_language
 from django.conf.urls.i18n import i18n_patterns
 
 urlpatterns = [
+    path("admin/sales-dashboard/", include("dashboard.urls")),
     path('admin/', admin.site.urls),
     path('', include('core.urls'), name='core'),
     path('accounts_api/', include('accounts.api.v1.urls'), name='accounts_api'),

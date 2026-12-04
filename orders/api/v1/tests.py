@@ -484,6 +484,7 @@ class ZarinPalPaymentTests(TestCase):
         self.assertEqual(payment.status, Payment.STATUS_PAID)
         self.assertEqual(payment.ref_id, "987654321")
         self.assertEqual(payment.gateway_code, 100)
+        self.assertIsNotNone(payment.paid_at)
         self.assertEqual(self.order.status_payment, "Paid")
 
         mock_verify.assert_called_once()

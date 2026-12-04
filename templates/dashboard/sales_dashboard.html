@@ -1,0 +1,158 @@
+{% extends "admin/base_site.html" %}
+
+{% block title %}داشبورد فروش{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+.dashboard-wrap { direction:rtl; text-align:right; }
+.dashboard-filters {
+    display:flex; flex-wrap:wrap; align-items:end; gap:12px;
+    margin:20px 0; padding:16px;
+    background:var(--darkened-bg); border-radius:8px;
+}
+.dashboard-filters label { display:block; margin-bottom:5px; }
+.dashboard-filters input {
+    padding:8px; border:1px solid var(--border-color); border-radius:5px;
+}
+.dashboard-filters button {
+    padding:9px 18px; border:0; border-radius:5px;
+    cursor:pointer; background:var(--button-bg); color:white;
+}
+.metric-grid {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+    gap:14px; margin:20px 0;
+}
+.metric, .dashboard-section {
+    padding:18px; border:1px solid var(--border-color);
+    border-radius:8px; background:var(--body-bg);
+}
+.metric h3 { margin:0 0 12px; font-size:14px; color:var(--body-quiet-color); }
+.metric strong { font-size:22px; overflow-wrap:anywhere; }
+.dashboard-section { margin:24px 0; }
+.dashboard-section h2 { margin-top:0; }
+.dashboard-table { width:100%; border-collapse:collapse; }
+.dashboard-table th, .dashboard-table td {
+    padding:10px; text-align:right; border-bottom:1px solid var(--border-color);
+}
+.chart {
+    display:flex; align-items:end; gap:5px; min-height:220px;
+    overflow-x:auto; padding:15px 0;
+}
+.chart-column {
+    flex:1; min-width:28px; height:190px; display:flex;
+    flex-direction:column; justify-content:end; align-items:center; gap:5px;
+}
+.chart-bar {
+    width:70%; min-height:2px; border-radius:4px 4px 0 0;
+    background:var(--primary);
+}
+.chart-label { font-size:11px; white-space:nowrap; }
+.chart-value { font-size:10px; writing-mode:vertical-rl; }
+.muted { color:var(--body-quiet-color); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="dashboard-wrap">
+    <h1>داشبورد فروش</h1>
+    <p class="muted">گزارش‌ها فقط‌خواندنی هستند. مبالغ به تومان نمایش داده می‌شوند.</p>
+
+    <form method="get" class="dashboard-filters">
+        <div>
+            <label for="start_date">از تاریخ</label>
+            <input type="date" id="start_date" name="start_date"
+                   value="{{ start_date|date:'Y-m-d' }}" required>
+        </div>
+        <div>
+            <label for="end_date">تا تاریخ</label>
+            <input type="date" id="end_date" name="end_date"
+                   value="{{ end_date|date:'Y-m-d' }}" required>
+        </div>
+        <button type="submit">اعمال فیلتر</button>
+    </form>
+
+    <div class="metric-grid">
+        <div class="metric">
+            <h3>فروش ناخالص</h3>
+            <strong>{{ gross_sales|floatformat:0 }}</strong>
+            <div class="muted">تومان</div>
+        </div>
+        <div class="metric">
+            <h3>بازپرداخت‌های موفق</h3>
+            <strong>{{ refund_total|floatformat:0 }}</strong>
+            <div class="muted">تومان</div>
+        </div>
+        <div class="metric">
+            <h3>فروش خالص</h3>
+            <strong>{{ net_sales|floatformat:0 }}</strong>
+            <div class="muted">تومان</div>
+        </div>
+        <div class="metric">
+            <h3>سفارش‌های پرداخت‌شده</h3>
+            <strong>{{ paid_order_count }}</strong>
+        </div>
+        <div class="metric">
+            <h3>میانگین مبلغ سفارش پرداخت‌شده</h3>
+            <strong>{{ average_order|floatformat:0 }}</strong>
+            <div class="muted">تومان</div>
+        </div>
+    </div>
+
+    <section class="dashboard-section">
+        <h2>روند فروش روزانه</h2>
+        <p class="muted">مبنای تاریخ فروش: زمان ثبت پرداخت موفق؛ برای پرداخت‌های قدیمی زمان آخرین به‌روزرسانی</p>
+        <div class="chart">
+            {% for item in sales_chart %}
+            <div class="chart-column" title="{{ item.date }}: {{ item.amount }} تومان">
+                <span class="chart-value">{{ item.amount|floatformat:0 }}</span>
+                <div class="chart-bar" style="height:{{ item.height }}%;"></div>
+                <span class="chart-label">{{ item.label }}</span>
+            </div>
+            {% empty %}
+            <p>داده‌ای برای این بازه وجود ندارد.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="dashboard-section">
+        <h2>تعداد سفارش‌ها به تفکیک وضعیت</h2>
+        <table class="dashboard-table">
+            <thead><tr><th>وضعیت</th><th>تعداد</th></tr></thead>
+            <tbody>
+                {% for row in status_rows %}
+                <tr><td>{{ row.label }}</td><td>{{ row.count }}</td></tr>
+                {% empty %}
+                <tr><td colspan="2">سفارشی در این بازه ثبت نشده است.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <section class="dashboard-section">
+        <h2>محصولات پرفروش</h2>
+        <table class="dashboard-table">
+            <thead>
+                <tr><th>محصول</th><th>تعداد فروش</th><th>مبلغ اقلام</th></tr>
+            </thead>
+            <tbody>
+                {% for product in top_products %}
+                <tr>
+                    <td>{{ product.product__name }}</td>
+                    <td>{{ product.units_sold }}</td>
+                    <td>{{ product.revenue|floatformat:0 }} تومان</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="3">محصول فروخته‌شده‌ای در این بازه وجود ندارد.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <p class="muted">
+        فروش خالص برابر است با پرداخت‌های موفق سفارش‌های لغونشده منهای
+        بازپرداخت‌های موفق. تعداد سفارش‌ها بر اساس تاریخ ثبت سفارش و روند فروش
+        بر اساس زمان پرداخت موفق (paid_at) و برای پرداخت‌های قدیمی بر اساس updated_at محاسبه می‌شود.
+    </p>
+</div>
+{% endblock %}
