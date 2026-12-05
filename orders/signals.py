@@ -28,4 +28,4 @@ def release_order_inventory_before_cascade(sender, instance, using, **kwargs):
             return
 
         from orders.services.inventory import release_order_reservation
-        release_order_reservation(order, using=using)
+        release_order_reservation(order, using=using, record_order=False)

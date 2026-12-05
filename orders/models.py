@@ -1,6 +1,7 @@
 from django.conf import settings
 # DELETE FROM django_migrations WHERE app = 'orders';
 from datetime import timedelta
+import uuid
 from django.utils import timezone
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils.timezone import now
@@ -251,6 +252,8 @@ class OrderItem(TimeMixin):
             product = adjust_reserved_stock(
                 product_id=self.product_id,
                 delta_quantity=delta_quantity,
+                order_id=order.pk,
+                reference=f"order_item:{self.pk or 'new'}",
             )
             self.product = product
 
@@ -299,11 +302,186 @@ class OrderItem(TimeMixin):
 
             from orders.services.inventory import release_stock
 
-            release_stock(item.product_id, item.quantity)
+            release_stock(
+                item.product_id, item.quantity,
+                order_id=order.pk, reference=f"order_item:{item.pk}:delete",
+            )
             return super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.product.name} {self.quantity}"
+
+
+class ImmutableInventoryQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        # Django's deletion collector must be allowed to SET_NULL the optional
+        # order FK when an order is deleted; all ledger facts remain unchanged.
+        if kwargs == {"order": None}:
+            return super().update(**kwargs)
+        raise ValidationError("Inventory ledger entries are immutable.")
+
+    def delete(self):
+        raise ValidationError("Inventory ledger entries cannot be deleted.")
+
+
+class InventoryTransaction(models.Model):
+    """Immutable audit record for every change to Product.stock_remaining.
+
+    quantity_delta follows stock_remaining semantics: negative values reserve
+    stock; positive values release/restock stock.
+    """
+    objects = ImmutableInventoryQuerySet.as_manager()
+    TYPE_RESERVATION = "reservation"
+    TYPE_RESERVATION_RELEASE = "reservation_release"
+    TYPE_RETURN = "return"
+    TYPE_ADJUSTMENT = "adjustment"
+
+    TYPE_CHOICES = [
+        (TYPE_RESERVATION, "Reservation"),
+        (TYPE_RESERVATION_RELEASE, "Reservation release"),
+        (TYPE_RETURN, "Customer return"),
+        (TYPE_ADJUSTMENT, "Manual adjustment"),
+    ]
+
+    product = models.ForeignKey(
+        Product, on_delete=models.PROTECT, related_name="inventory_transactions"
+    )
+    order = models.ForeignKey(
+        Order, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="inventory_transactions",
+    )
+    quantity_delta = models.BigIntegerField()
+    balance_after = models.PositiveIntegerField()
+    transaction_type = models.CharField(max_length=32, choices=TYPE_CHOICES)
+    reference = models.CharField(max_length=100, blank=True, default="")
+    idempotency_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        indexes = [
+            models.Index(
+                fields=["product", "created_at"],
+                name="invtrans_prod_created_idx",
+            ),
+            models.Index(
+                fields=["order", "created_at"],
+                name="invtrans_order_created_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(quantity_delta=0),
+                name="inventory_transaction_nonzero_delta",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Inventory ledger entries are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Inventory ledger entries cannot be deleted.")
+
+
+class OutboxEvent(models.Model):
+    STATUS_PENDING = "pending"
+    STATUS_PROCESSING = "processing"
+    STATUS_PUBLISHED = "published"
+    STATUS_FAILED = "failed"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_PROCESSING, "Processing"),
+        (STATUS_PUBLISHED, "Published"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    event_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    event_type = models.CharField(max_length=100, db_index=True)
+    aggregate_type = models.CharField(max_length=50, default="order")
+    aggregate_id = models.PositiveBigIntegerField(db_index=True)
+    payload = models.JSONField(default=dict)
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    available_at = models.DateTimeField(default=timezone.now, db_index=True)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        indexes = [
+            models.Index(
+                fields=["status", "available_at", "created_at"],
+                name="outbox_status_available_idx",
+            ),
+            models.Index(
+                fields=["aggregate_type", "aggregate_id", "created_at"],
+                name="outbox_aggregate_created_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.event_type} [{self.status}] #{self.aggregate_id}"
+
+
+class OutboxDelivery(models.Model):
+    """Idempotency and retry state for one channel of an outbox event."""
+
+    CHANNEL_EMAIL = "email"
+    CHANNEL_SMS = "sms"
+    CHANNEL_CHOICES = [(CHANNEL_EMAIL, "Email"), (CHANNEL_SMS, "SMS")]
+
+    STATUS_PENDING = "pending"
+    STATUS_QUEUED = "queued"
+    STATUS_PROCESSING = "processing"
+    STATUS_SENT = "sent"
+    STATUS_SKIPPED = "skipped"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_QUEUED, "Queued"),
+        (STATUS_PROCESSING, "Processing"),
+        (STATUS_SENT, "Sent"),
+        (STATUS_SKIPPED, "Skipped"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    event = models.ForeignKey(
+        OutboxEvent, on_delete=models.CASCADE, related_name="deliveries"
+    )
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES)
+    status = models.CharField(
+        max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    available_at = models.DateTimeField(default=timezone.now, db_index=True)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["event", "channel"], name="uniq_outbox_event_channel"
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["status", "available_at", "created_at"],
+                name="outbox_delivery_ready_idx",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.channel} delivery for {self.event.event_id} ({self.status})"
 
 
 class Receipt(TimeMixin):

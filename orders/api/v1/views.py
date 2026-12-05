@@ -19,7 +19,6 @@ from django.conf import settings
 from django.shortcuts import redirect
 from orders.models import Cart, Order, OrderItem, Receipt, Payment, OrderStatusHistory, Shipment, ReturnRequest, ReturnRequestItem, Refund
 from orders.services.zarinpal import (ZarinPalError, request_payment, verify_payment, start_pay_url)
-from orders.tasks import enqueue_order_notifications
 
 
 
@@ -497,10 +496,11 @@ class CheckoutView(APIView):
 
                 Cart.objects.filter(user=user, product_id__in=product_ids).delete()
 
-                transaction.on_commit(
-                    lambda order_id=order.pk: enqueue_order_notifications(
-                        order_id, "created"
-                    )
+                from orders.services.outbox import record_outbox_event
+                record_outbox_event(
+                    event_type="order.created",
+                    order=order,
+                    payload={"user_id": user.pk},
                 )
 
             return self._build_response(
@@ -635,6 +635,12 @@ class OrderCancelView(APIView):
                 to_status="cancelled",
                 changed_by=request.user,
                 note="لغو سفارش توسط کاربر",
+            )
+            from orders.services.outbox import record_outbox_event
+            record_outbox_event(
+                event_type="order.cancelled",
+                order=order,
+                payload={"previous_status": previous_status},
             )
 
         return Response(
@@ -1112,6 +1118,16 @@ class ZarinPalCallbackView(APIView):
 
             order.status_payment = "Paid"
             order.save(update_fields=["status_payment", "updated_at"])
+            from orders.services.outbox import record_outbox_event
+            record_outbox_event(
+                event_type="order.payment_succeeded",
+                order=order,
+                payload={
+                    "payment_id": locked_payment.pk,
+                    "ref_id": locked_payment.ref_id,
+                    "amount_toman": locked_payment.amount_toman,
+                },
+            )
 
         return self._redirect("success", order_id)
 
@@ -1212,9 +1228,11 @@ class OrderStatusUpdateView(APIView):
                 note=note,
             )
 
-            transaction.on_commit(
-                lambda order_id=order.pk, event=new_status:
-                    enqueue_order_notifications(order_id, event)
+            from orders.services.outbox import record_outbox_event
+            record_outbox_event(
+                event_type="order.status_changed",
+                order=order,
+                payload={"from_status": old_status, "to_status": new_status},
             )
 
         return Response({
@@ -1681,7 +1699,11 @@ class ReturnRequestReceiveView(APIView):
             # the return-item and refund state changes below.
             from orders.services.inventory import restock_products
             try:
-                restock_products(product_quantities)
+                restock_products(
+                    product_quantities,
+                    order_id=order.pk,
+                    reference=f"return_request:{return_request.pk}",
+                )
             except ValidationError as exc:
                 return Response(
                     {"detail": str(exc.detail)},
@@ -1709,6 +1731,16 @@ class ReturnRequestReceiveView(APIView):
             return_request.save(update_fields=[
                 "status", "received_by", "received_at", "updated_at",
             ])
+            from orders.services.outbox import record_outbox_event
+            record_outbox_event(
+                event_type="order.return_received",
+                order=order,
+                payload={
+                    "return_request_id": return_request.pk,
+                    "accepted_quantities": product_quantities,
+                    "refund_id": refund.pk,
+                },
+            )
 
         return Response({
             "return_request_id": return_request.pk,

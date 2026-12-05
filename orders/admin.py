@@ -243,3 +243,71 @@ class RefundAdmin(OperatorOnlyAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(InventoryTransaction)
+class InventoryTransactionAdmin(OperatorOnlyAdmin):
+    list_display = (
+        "id", "product", "order", "transaction_type",
+        "quantity_delta", "balance_after", "reference", "created_at",
+    )
+    list_filter = ("transaction_type", "created_at")
+    search_fields = ("product__name", "order__id", "reference")
+    readonly_fields = (
+        "product", "order", "quantity_delta", "balance_after",
+        "transaction_type", "reference", "idempotency_key", "created_at",
+    )
+    ordering = ("-created_at", "-id")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(OutboxEvent)
+class OutboxEventAdmin(OperatorOnlyAdmin):
+    list_display = (
+        "event_id", "event_type", "aggregate_id", "status",
+        "attempts", "available_at", "published_at",
+    )
+    list_filter = ("status", "event_type", "created_at")
+    search_fields = ("aggregate_id", "event_type")
+    readonly_fields = (
+        "event_id", "event_type", "aggregate_type", "aggregate_id",
+        "payload", "status", "attempts", "available_at", "locked_at",
+        "published_at", "last_error", "created_at",
+    )
+    ordering = ("-created_at", "-id")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+
+
+@admin.register(OutboxDelivery)
+class OutboxDeliveryAdmin(ManagerOnlyAdmin):
+    list_display = ("event", "channel", "status", "attempts", "available_at", "sent_at")
+    list_filter = ("channel", "status", "created_at")
+    search_fields = ("event__event_id", "event__aggregate_id", "last_error")
+    readonly_fields = tuple(field.name for field in OutboxDelivery._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

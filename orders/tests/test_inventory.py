@@ -39,6 +39,8 @@ class OrderItemInventoryTests(TestCase):
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock_remaining, 5)
         self.assertFalse(OrderItem.objects.filter(order=self.order).exists())
+        from orders.models import InventoryTransaction
+        self.assertFalse(InventoryTransaction.objects.filter(order=self.order).exists())
 
     def test_increasing_quantity_reserves_only_the_delta(self):
         item = OrderItem.objects.create(
@@ -83,3 +85,46 @@ class OrderItemInventoryTests(TestCase):
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock_remaining, 5)
         self.assertFalse(Order.objects.filter(pk=order_id).exists())
+        from orders.models import InventoryTransaction
+        ledger_entry = InventoryTransaction.objects.get(
+            product=self.product,
+            transaction_type=InventoryTransaction.TYPE_RESERVATION_RELEASE,
+        )
+        self.assertEqual(ledger_entry.quantity_delta, 2)
+        self.assertEqual(ledger_entry.balance_after, 5)
+
+    def test_inventory_ledger_records_reservation_and_release(self):
+        from orders.models import InventoryTransaction
+
+        item = OrderItem.objects.create(
+            order=self.order, product=self.product, quantity=2
+        )
+        item.quantity = 1
+        item.save()
+
+        entries = list(
+            InventoryTransaction.objects.filter(order=self.order)
+            .order_by("id")
+        )
+        self.assertEqual([entry.quantity_delta for entry in entries], [-2, 1])
+        self.assertEqual([entry.balance_after for entry in entries], [3, 4])
+        self.assertEqual(
+            [entry.transaction_type for entry in entries],
+            [
+                InventoryTransaction.TYPE_RESERVATION,
+                InventoryTransaction.TYPE_RESERVATION_RELEASE,
+            ],
+        )
+
+    def test_inventory_ledger_entries_are_immutable(self):
+        from orders.models import InventoryTransaction
+
+        OrderItem.objects.create(
+            order=self.order, product=self.product, quantity=1
+        )
+        entry = InventoryTransaction.objects.get(order=self.order)
+        entry.quantity_delta = -99
+        with self.assertRaises(ValidationError):
+            entry.save()
+        with self.assertRaises(ValidationError):
+            entry.delete()

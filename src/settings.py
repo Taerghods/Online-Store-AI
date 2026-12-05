@@ -380,7 +380,13 @@ LOGGING = {
 # docker compose up -d --build django
 # docker compose logs django --tail=50
 # docker compose exec django python manage.py makemigrations
+# docker compose exec -T django python manage.py makemigrations
 # docker compose exec django python manage.py migrate
+
+# for app in accounts products core interaction orders; do
+#     docker compose cp "django:/app/$app/migrations/0001_initial.py" "$app/migrations/0001_initial.py"
+# done
+
 # docker compose exec django python manage.py createsuperuser
 # docker compose restart django
 # docker compose exec django python manage.py showmigrations users
